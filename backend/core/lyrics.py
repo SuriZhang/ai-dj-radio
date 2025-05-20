@@ -1,5 +1,6 @@
 import requests
 from typing import Optional
+from bs4 import BeautifulSoup
 from ..config import settings
 
 class LyricsFetcher:
@@ -9,6 +10,7 @@ class LyricsFetcher:
     This class provides methods to:
     1. Search for a song on Genius
     2. Fetch the lyrics for the best matching result
+    3. Parse and clean the lyrics from HTML
     """
     
     def __init__(self):
@@ -48,6 +50,32 @@ class LyricsFetcher:
             return None
         return None
 
+    def _clean_lyrics(self, lyrics_html: str) -> str:
+        """
+        Clean and format lyrics from HTML.
+        
+        Args:
+            lyrics_html (str): Raw HTML containing lyrics
+            
+        Returns:
+            str: Cleaned lyrics text
+        """
+        soup = BeautifulSoup(lyrics_html, 'html.parser')
+        
+        # Find the lyrics container
+        lyrics_div = soup.find('div', {'class': 'Lyrics__Container-sc-1ynbvzw-1'})
+        if not lyrics_div:
+            return ""
+        
+        # Extract and clean lyrics
+        lyrics = []
+        for element in lyrics_div.stripped_strings:
+            # Skip section headers and other non-lyric content
+            if not element.startswith('[') and not element.endswith(']'):
+                lyrics.append(element)
+        
+        return '\n'.join(lyrics)
+
     def get_lyrics(self, song_id: str) -> Optional[str]:
         """
         Fetch lyrics for a song using its Genius ID.
@@ -74,9 +102,13 @@ class LyricsFetcher:
                 lyrics_response = requests.get(lyrics_url)
                 lyrics_response.raise_for_status()
                 
-                # TODO: Implement HTML parsing to extract lyrics
-                # For now, return a placeholder
-                return f"Lyrics for {song['title']} by {song['primary_artist']['name']}"
+                # Parse and clean the lyrics
+                lyrics = self._clean_lyrics(lyrics_response.text)
+                if lyrics:
+                    return lyrics
+                else:
+                    print(f"No lyrics found for {song['title']}")
+                    return None
         except Exception as e:
             print(f"Error fetching lyrics: {e}")
             return None
