@@ -4,6 +4,7 @@ from pathlib import Path
 import openai
 from langdetect import detect
 from ..config import settings
+from .dj_styles import DJStyle, DJStyleManager
 
 class ScriptGenerator:
     """
@@ -14,6 +15,7 @@ class ScriptGenerator:
     2. Model selection (OpenAI/DeepSeek)
     3. Script generation with proper length
     4. Error handling and retries
+    5. DJ style management
     """
     
     def __init__(self):
@@ -21,6 +23,8 @@ class ScriptGenerator:
         self.prompt_template = self._load_prompt_template()
         self.max_retries = int(settings.MAX_RETRIES)
         self.temperature = float(settings.DEFAULT_TEMPERATURE)
+        self.style_manager = DJStyleManager()
+        self.default_style = DJStyle.CHILL  # Default to calm, night-radio style
 
     def _load_prompt_template(self) -> str:
         """
@@ -127,17 +131,22 @@ class ScriptGenerator:
         # For now, return None to indicate not implemented
         return None
 
-    def _format_prompt(self, metadata: Dict) -> str:
+    def _format_prompt(self, metadata: Dict, style: Optional[DJStyle] = None) -> str:
         """
-        Format the prompt template with song metadata.
+        Format the prompt template with song metadata and style.
         
         Args:
             metadata (Dict): Song metadata including title, artist, etc.
+            style (Optional[DJStyle]): DJ style to use, defaults to chill style
             
         Returns:
             str: Formatted prompt
         """
-        return self.prompt_template.format(
+        # Use default style if none specified
+        style = style or self.default_style
+        
+        # Get base prompt
+        base_prompt = self.prompt_template.format(
             title=metadata.get("title", ""),
             artist=metadata.get("artist", ""),
             genres=", ".join(metadata.get("genres", [])),
@@ -145,13 +154,19 @@ class ScriptGenerator:
             tempo=metadata.get("tempo", 0),
             intro_duration=metadata.get("intro_duration", 10)
         )
+        
+        # Add style-specific prompt
+        style_prompt = self.style_manager.get_style_prompt(style)
+        
+        return f"{base_prompt}\n\n{style_prompt}"
 
-    def generate_script(self, metadata: Dict) -> Tuple[Optional[str], str, str]:
+    def generate_script(self, metadata: Dict, style: Optional[DJStyle] = None) -> Tuple[Optional[str], str, str]:
         """
         Generate a DJ script for a song.
         
         Args:
             metadata (Dict): Song metadata including title, artist, etc.
+            style (Optional[DJStyle]): DJ style to use, defaults to professional
             
         Returns:
             Tuple[Optional[str], str, str]: (script, language, model_used)
@@ -162,8 +177,8 @@ class ScriptGenerator:
         # Calculate max tokens based on intro duration
         max_tokens = self._calculate_max_tokens(metadata.get("intro_duration", 10))
         
-        # Format prompt
-        prompt = self._format_prompt(metadata)
+        # Format prompt with style
+        prompt = self._format_prompt(metadata, style)
         
         # Generate script with appropriate model
         script = None
