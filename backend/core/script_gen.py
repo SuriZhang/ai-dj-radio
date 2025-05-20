@@ -2,6 +2,7 @@ import os
 from typing import Dict, Optional, Tuple
 from pathlib import Path
 import openai
+import requests
 from langdetect import detect
 from ..config import settings
 from .dj_styles import DJStyle, DJStyleManager
@@ -25,6 +26,8 @@ class ScriptGenerator:
         self.temperature = float(settings.DEFAULT_TEMPERATURE)
         self.style_manager = DJStyleManager()
         self.default_style = DJStyle.CHILL  # Default to calm, night-radio style
+        self.deepseek_api_key = settings.DEEPSEEK_API_KEY
+        self.deepseek_api_url = "https://api.deepseek.com/v1/chat/completions"
 
     def _load_prompt_template(self) -> str:
         """
@@ -127,9 +130,40 @@ class ScriptGenerator:
         Returns:
             Optional[str]: Generated script or None if failed
         """
-        # TODO: Implement DeepSeek API integration
-        # For now, return None to indicate not implemented
-        return None
+        try:
+            headers = {
+                "Authorization": f"Bearer {self.deepseek_api_key}",
+                "Content-Type": "application/json"
+            }
+            
+            data = {
+                "model": settings.DEEPSEEK_MODEL,
+                "messages": [
+                    {"role": "system", "content": "你是一位专业的电台DJ。"},
+                    {"role": "user", "content": prompt}
+                ],
+                "temperature": self.temperature,
+                "max_tokens": max_tokens,
+                "stop": ["[END]", "First lyrics:"]
+            }
+            
+            response = requests.post(
+                self.deepseek_api_url,
+                headers=headers,
+                json=data,
+                timeout=30  # 30 second timeout
+            )
+            
+            if response.status_code == 200:
+                result = response.json()
+                return result["choices"][0]["message"]["content"].strip()
+            else:
+                print(f"DeepSeek API error: {response.status_code} - {response.text}")
+                return None
+                
+        except Exception as e:
+            print(f"Error generating with DeepSeek: {e}")
+            return None
 
     def _format_prompt(self, metadata: Dict, style: Optional[DJStyle] = None) -> str:
         """
@@ -166,7 +200,7 @@ class ScriptGenerator:
         
         Args:
             metadata (Dict): Song metadata including title, artist, etc.
-            style (Optional[DJStyle]): DJ style to use, defaults to professional
+            style (Optional[DJStyle]): DJ style to use, defaults to chill style
             
         Returns:
             Tuple[Optional[str], str, str]: (script, language, model_used)
@@ -196,5 +230,11 @@ class ScriptGenerator:
                 if script:
                     model_used = "deepseek"
                     break
+                # If DeepSeek fails, try OpenAI as fallback
+                if not script:
+                    script = self._generate_with_openai(prompt, max_tokens)
+                    if script:
+                        model_used = "openai"
+                        break
         
         return script, language, model_used 
