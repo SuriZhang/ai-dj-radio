@@ -1,0 +1,212 @@
+import requests
+from pathlib import Path
+from backend.config import settings
+import uuid
+from typing import Optional
+from backend.core.logger import tts_logger # Assuming tts_logger is in logger.py
+# import logging # Fallback if the above import fails
+# tts_logger = logging.getLogger(__name__) # Fallback
+
+
+class TTSGenerator:
+    def __init__(self):
+        self.elevenlabs_api_key = settings.ELEVENLABS_API_KEY
+        self.elevenlabs_base_url = "https://api.elevenlabs.io/v1"
+        self.minimax_api_key = settings.MINIMAX_API_KEY
+        try:
+            self.minimax_group_id = settings.MINIMAX_GROUP_ID
+            if not self.minimax_group_id: # Check if it's an empty string
+                 tts_logger.warning("MINIMAX_GROUP_ID is configured but is an empty string in settings. MiniMax TTS might not work as expected.")
+        except AttributeError:
+            tts_logger.error("MINIMAX_GROUP_ID is not configured in settings. MiniMax TTS will not work.")
+            self.minimax_group_id = None # Set to None or a placeholder if it must exist
+        
+        self.minimax_base_url = "https://api.minimax.chat/v1"
+        tts_logger.info("TTSGenerator initialized")
+
+    def generate_elevenlabs_tts(self, text: str, voice_id: str = "21m00Tcm4TlvDq8ikWAM") -> Optional[Path]:
+        """
+        Generates TTS audio using ElevenLabs API and saves it to a file.
+        """
+        tts_logger.info(f"Attempting to generate ElevenLabs TTS for voice_id: {voice_id}")
+        url = f"{self.elevenlabs_base_url}/text-to-speech/{voice_id}"
+        
+        headers = {
+            "Accept": "audio/mpeg",
+            "Content-Type": "application/json",
+            "xi-api-key": "REDACTED_API_KEY" # Do not log the actual key
+        }
+        if self.elevenlabs_api_key: # Check if API key is present before making a call
+             headers["xi-api-key"] = self.elevenlabs_api_key
+        else:
+            tts_logger.error("ElevenLabs API key is not configured.")
+            return None
+
+        data = {
+            "text": text,
+            "model_id": "eleven_multilingual_v2", 
+            "voice_settings": {
+                "stability": 0.5,
+                "similarity_boost": 0.75
+            }
+        }
+        
+        try:
+            response = requests.post(url, json=data, headers=headers, timeout=60)
+            
+            if response.status_code == 200:
+                audio_dir = Path(settings.TTS_AUDIO_DIR)
+                audio_dir.mkdir(parents=True, exist_ok=True) # Ensure directory exists
+                filename = f"elevenlabs_{uuid.uuid4().hex[:10]}.mp3"
+                filepath = audio_dir / filename
+                try:
+                    with open(filepath, 'wb') as f:
+                        f.write(response.content)
+                    tts_logger.info(f"Successfully generated ElevenLabs TTS: {filepath} (text: {text[:50]}...)")
+                    return filepath
+                except IOError as e:
+                    tts_logger.error(f"Failed to save ElevenLabs TTS audio to {filepath}: {e} (text: {text[:50]}...)")
+                    return None
+            else:
+                tts_logger.error(f"ElevenLabs API request failed with status {response.status_code}: {response.text} (text: {text[:50]}...)")
+                return None
+        except requests.exceptions.RequestException as e:
+            tts_logger.error(f"ElevenLabs TTS API request failed: {e} (text: {text[:50]}...)")
+            return None
+        except Exception as e:
+            tts_logger.error(f"An unexpected error occurred during ElevenLabs TTS generation: {e} (text: {text[:50]}...)")
+            return None
+
+    def generate_minimax_tts(self, text: str, voice_id: str = "male-qn-qingse") -> Optional[Path]:
+        """
+        Generates TTS audio using MiniMax API and saves it to a file.
+        """
+        tts_logger.info(f"Attempting to generate MiniMax TTS for voice_id: {voice_id}")
+        if not self.minimax_group_id: # Check if group_id is None (due to previous error) or empty
+            tts_logger.error("MiniMax Group ID is not available (None or empty). Cannot proceed with MiniMax TTS.")
+            return None
+        if not self.minimax_api_key:
+            tts_logger.error("MiniMax API key is not configured.")
+            return None
+
+        url = f"{self.minimax_base_url}/text_to_speech?GroupId={self.minimax_group_id}"
+        
+        # Prepare headers but log a redacted version for API key
+        logged_headers = {
+            "Authorization": "Bearer REDACTED_MINIMAX_API_KEY",
+            "Content-Type": "application/json"
+        }
+        tts_logger.debug(f"MiniMax request headers (key redacted): {logged_headers}")
+        
+        headers = {
+            "Authorization": f"Bearer {self.minimax_api_key}",
+            "Content-Type": "application/json"
+        }
+        
+        data = {
+            "voice_id": voice_id,
+            "text": text, # Text is fine to log for debugging purposes if needed
+            "model": "speech-01", 
+            "speed": 1.0,
+            "vol": 1.0,
+            "pitch": 0,
+        }
+        # Log only non-sensitive parts of data or a summary
+        tts_logger.debug(f"MiniMax request data: voice_id={voice_id}, model='speech-01', text_length={len(text)}")
+
+        try:
+            response = requests.post(url, json=data, headers=headers, timeout=60)
+            
+            if response.status_code == 200:
+                try:
+                    # Attempt to parse JSON to check for MiniMax specific errors
+                    response_data = response.json()
+                    if response_data.get("base_resp", {}).get("status_code") != 0 : 
+                        error_msg = response_data.get('base_resp', {}).get('status_msg', 'Unknown MiniMax API error')
+                        tts_logger.error(f"MiniMax API returned error in response body: {error_msg} (text: {text[:50]}...)")
+                        return None
+                    # If base_resp.status_code is 0, it implies success with JSON response.
+                    tts_logger.info("MiniMax API returned JSON with base_resp.status_code == 0. Assuming audio in response.content.")
+
+                except requests.exceptions.JSONDecodeError:
+                    # This is the expected path if audio is sent directly as binary
+                    tts_logger.debug("MiniMax response is not JSON, assuming direct audio stream.")
+                    # No specific action needed here, will proceed to save response.content
+
+                audio_dir = Path(settings.TTS_AUDIO_DIR)
+                # audio_dir.mkdir(parents=True, exist_ok=True) # This is handled by settings initialization
+                filename = f"minimax_{uuid.uuid4().hex[:10]}.mp3"
+                filepath = audio_dir / filename
+                try:
+                    with open(filepath, 'wb') as f:
+                        f.write(response.content) 
+                    tts_logger.info(f"Successfully generated MiniMax TTS: {filepath} (text: {text[:50]}...)")
+                    return filepath
+                except IOError as e:
+                    tts_logger.error(f"Failed to save MiniMax TTS audio to {filepath}: {e} (text: {text[:50]}...)")
+                    return None
+            else:
+                tts_logger.error(f"MiniMax API request failed with HTTP status {response.status_code}: {response.text} (text: {text[:50]}...)")
+                return None
+        except requests.exceptions.RequestException as e:
+            tts_logger.error(f"MiniMax TTS API request failed due to RequestException: {e} (text: {text[:50]}...)")
+            return None
+        except Exception as e:
+            tts_logger.error(f"An unexpected error occurred during MiniMax TTS generation: {e} (text: {text[:50]}...)")
+            return None
+
+    def generate_tts(self, text: str, language: str, voice_id: Optional[str] = None) -> Optional[Path]:
+        """
+        Generates TTS audio based on the specified language.
+        """
+        provider = "Unknown"
+        selected_voice_id_log = voice_id if voice_id else "default"
+
+        if language == "en":
+            provider = "ElevenLabs"
+            # Log voice ID used, whether it's default or user-specified
+            actual_voice_id = voice_id if voice_id else "21m00Tcm4TlvDq8ikWAM"
+            tts_logger.info(f"Generating TTS for language '{language}' using {provider} with voice_id: {actual_voice_id} (requested: {selected_voice_id_log}) (text: {text[:50]}...)")
+            return self.generate_elevenlabs_tts(text, voice_id=actual_voice_id)
+        elif language == "zh":
+            provider = "MiniMax"
+            actual_voice_id = voice_id if voice_id else "male-qn-qingse"
+            tts_logger.info(f"Generating TTS for language '{language}' using {provider} with voice_id: {actual_voice_id} (requested: {selected_voice_id_log}) (text: {text[:50]}...)")
+            return self.generate_minimax_tts(text, voice_id=actual_voice_id)
+        else:
+            tts_logger.error(f"Unsupported language for TTS: '{language}' (text: {text[:50]}...)")
+            return None
+
+if __name__ == '__main__':
+    # This is an example of how to use the TTSGenerator
+    # Ensure you have your API keys set in your environment or .env file
+    
+    tts_generator = TTSGenerator()
+    
+    # --- Test ElevenLabs (English) ---
+    print("Testing ElevenLabs TTS (English)...")
+    sample_text_en = "Hello, this is a test of the ElevenLabs TTS integration."
+    audio_path_en = tts_generator.generate_tts(sample_text_en, language="en")
+    
+    if audio_path_en:
+        print(f"English audio (ElevenLabs) saved to: {audio_path_en}")
+    else:
+        print("Failed to generate English audio with ElevenLabs.")
+
+    # --- Test MiniMax (Chinese) ---
+    print("\nTesting MiniMax TTS (Chinese)...")
+    sample_text_zh = "你好，这是一个测试MiniMax语音合成服务的示例。" 
+    
+    audio_path_zh_default = tts_generator.generate_tts(sample_text_zh, language="zh")
+    if audio_path_zh_default:
+        print(f"Chinese audio (MiniMax, default voice) saved to: {audio_path_zh_default}")
+    else:
+        print("Failed to generate Chinese audio with MiniMax (default voice). Ensure API key and Group ID are configured.")
+
+    # --- Test Unsupported Language ---
+    print("\nTesting unsupported language...")
+    audio_unsupported = tts_generator.generate_tts(text="Hola, esto es una prueba.", language="es") # Spanish
+    if not audio_unsupported:
+        print("Correctly handled unsupported language (es).")
+    else:
+        print(f"Unexpectedly generated audio for unsupported language: {audio_unsupported}")

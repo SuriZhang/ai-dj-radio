@@ -4,11 +4,15 @@ An automated system that generates DJ radio shows by combining music tracks with
 
 ## Features
 
-- Automated song metadata extraction and lyrics fetching
-- AI-generated DJ commentary scripts
-- High-quality text-to-speech synthesis
-- Professional audio mixing of music and voice
-- Optional video generation for Bilibili
+- Automated song metadata extraction and lyrics fetching.
+- AI-generated DJ commentary scripts.
+- **High-quality Text-to-Speech (TTS) Synthesis**:
+    - Generates voiceovers for DJ scripts and other narrations.
+    - Supports multiple languages and providers:
+        - **English**: via ElevenLabs API.
+        - **Chinese**: via MiniMax API.
+- Professional audio mixing of music and voice.
+- Optional video generation for Bilibili.
 
 ## Project Structure
 
@@ -38,6 +42,14 @@ pip install -r requirements.txt
 ```bash
 cp .env.example .env
 ```
+   Ensure the following API keys and identifiers are set in your `.env` file:
+    - `OPENAI_API_KEY`: For OpenAI services (e.g., script generation).
+    - `ELEVENLABS_API_KEY`: For ElevenLabs English TTS.
+    - `MINIMAX_API_KEY`: For MiniMax Chinese TTS.
+    - `MINIMAX_GROUP_ID`: Group ID for MiniMax API.
+    - `SPOTIFY_CLIENT_ID`: For Spotify integration (if used).
+    - `SPOTIFY_CLIENT_SECRET`: For Spotify integration (if used).
+    - `GENIUS_ACCESS_TOKEN`: For Genius lyrics fetching (if used).
 
 ## Development
 
