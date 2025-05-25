@@ -1,0 +1,43 @@
+---
+description: 
+globs: 
+alwaysApply: true
+---
+ Coding Instructions
+
+- Write the absolute minimum code required
+- No sweeping changes
+- No unrelated edits - focus on just the task you're on
+- Make code precise, modular, testable
+- Don’t break existing functionality
+- If I need to do anything (e.g. Supabase/AWS config), tell me clearly 
+
+Documentation Instructions
+For each update, depending on the content, complete the following documentation:
+
+@Docs/AskLog/YYYY-MM-DD_topic.md – Question Log: used to record interactions with the AI by date.
+
+@Docs/DevLog/YYYY-MM-DD_progress.md – Development Log: used to record progress, issues, and solutions by date.
+
+@Docs/Feature/[feature-name]_rules.md – Feature Rules Document: includes design rationale and implementation details, to help future developers quickly understand the feature during refactoring or iteration.
+
+@Docs/DevEnvConfig.md – Development Environment Configuration: created before the project starts, records how to set up the development environment from scratch to ensure consistency.
+
+@Docs/ChangeLog.md – Changelog: documents version changes using semantic versioning.
+
+@Docs/FeatureMap.md – Feature Map: visual map showing dependencies and relationships between features.
+
+@Docs/FAQ.md – FAQ: frequently asked questions, categorized by topic.
+
+@Docs/TechDebt.md – Technical Debt Tracker: records areas needing optimization.
+
+README.md must be updated in every iteration, including:
+
+Quick start guide
+
+Feature descriptions
+
+Optimization suggestions
+(Note: Do not include database definitions in README.md)
+
+
