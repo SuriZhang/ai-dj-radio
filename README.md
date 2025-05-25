@@ -61,6 +61,44 @@ cp .env.example .env
 python scripts/setup_project.py
 ```
 
+## Usage
+
+### Running a Single Track Demo
+
+The `scripts/single_track_demo.py` script allows you to test the end-to-end processing of a single song through the AI DJ Radio system.
+
+**Prerequisites:**
+- Ensure you have completed the setup steps, including installing dependencies.
+- Most importantly, ensure your `.env` file is configured with all necessary API keys (e.g., `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `MINIMAX_API_KEY`, `MINIMAX_GROUP_ID`). The script relies on core components that require these keys.
+
+**How to Run:**
+
+Execute the script from the root directory of the project:
+
+```bash
+python scripts/single_track_demo.py "Song Title" "Artist Name" [OPTIONS]
+```
+
+**Example:**
+
+```bash
+python scripts/single_track_demo.py "Bohemian Rhapsody" "Queen" --intro_duration 12 --output_dir ./my_dj_mixes -v
+```
+
+**Arguments:**
+
+*   **Required:**
+    *   `title`: The title of the song (e.g., "Bohemian Rhapsody").
+    *   `artist`: The artist of the song (e.g., "Queen").
+*   **Optional:**
+    *   `--intro_duration SECONDS`: Desired duration for the DJ intro segment in seconds (default: 10).
+    *   `--output_dir DIRECTORY`: Directory where the final mixed song and script logs will be saved (default: "output_demos").
+    *   `--voice_id_elevenlabs VOICE_ID`: Specific voice ID to use for ElevenLabs (English TTS).
+    *   `--voice_id_minimax VOICE_ID`: Specific voice ID to use for MiniMax (Chinese TTS).
+    *   `-v, --verbose`: Enable verbose logging for more detailed output from the script.
+
+The script will download the song, generate a DJ intro, synthesize it using TTS, mix it with the song, and save the final output to the specified directory. Intermediate files (raw audio, TTS clips, etc.) will be stored in the project's `data/` subdirectories as configured in `backend/config.py`.
+
 ## License
 
-MIT License 
+MIT License
