@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str
     ELEVENLABS_API_KEY: str
     MINIMAX_API_KEY: str
+    MINIMAX_GROUP_ID: str # Added MINIMAX_GROUP_ID
     SPOTIFY_CLIENT_ID: str
     SPOTIFY_CLIENT_SECRET: str
     GENIUS_ACCESS_TOKEN: str
