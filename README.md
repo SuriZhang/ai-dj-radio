@@ -11,7 +11,10 @@ An automated system that generates DJ radio shows by combining music tracks with
     - Supports multiple languages and providers:
         - **English**: via ElevenLabs API.
         - **Chinese**: via MiniMax API.
-- Professional audio mixing of music and voice.
+- **Professional Audio Mixing**:
+    - Combines DJ voiceovers (intros/outros) with music tracks.
+    - Applies volume reduction ("ducking") to music under voice.
+    - Implements smooth fade-in/fade-out effects for transitions.
 - Optional video generation for Bilibili.
 
 ## Project Structure

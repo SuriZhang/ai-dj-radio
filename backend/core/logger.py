@@ -48,4 +48,6 @@ def setup_logger(name: str, log_file: Optional[str] = None) -> logging.Logger:
     return logger
 
 # Create script generation logger
-script_logger = setup_logger("script_generation") 
+script_logger = setup_logger("script_generation")
+# Create audio mixing logger
+audio_logger = setup_logger("audio_mix")
