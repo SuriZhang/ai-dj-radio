@@ -56,7 +56,7 @@ def main():
     print(f"  Artist: {args.artist}")
     print(f"  Intro Duration: {args.intro_duration}s")
     print(f"  Output Directory: {args.output_dir}")
-    print(f"  ElevenLabs Voice ID: {args.voice_id_elevenlabs}")
+    # print(f"  ElevenLabs Voice ID: {args.voice_id_elevenlabs}")
     print(f"  MiniMax Voice ID: {args.voice_id_minimax}")
     print(f"  Verbose: {args.verbose}")
 

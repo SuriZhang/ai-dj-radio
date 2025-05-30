@@ -80,4 +80,21 @@ Remember to:
     
     def get_available_styles(self) -> List[str]:
         """Get list of available DJ styles"""
-        return [style.value for style in DJStyle] 
+        return [style.value for style in DJStyle]
+
+# Create a DJ_STYLES dictionary for easy access
+DJ_STYLES = {
+    "chill": DJStyle.CHILL,
+    "professional": DJStyle.PROFESSIONAL,
+    "energetic": DJStyle.ENERGETIC,
+    "knowledgeable": DJStyle.KNOWLEDGEABLE,
+    "humorous": DJStyle.HUMOROUS
+}
+
+# Or if you prefer the styles dictionary from DJStyleManager
+# Create a default instance for easy access
+_default_manager = DJStyleManager()
+DJ_STYLES = _default_manager.styles
+
+# Make sure to export everything needed
+__all__ = ["DJStyle", "DJStyleManager", "DJ_STYLES"]

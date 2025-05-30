@@ -1,14 +1,15 @@
 import os
 from pathlib import Path
 from typing import Optional
-from pydantic import BaseSettings
+from pydantic_settings import BaseSettings  
 
 class Settings(BaseSettings):
     # API Keys
     OPENAI_API_KEY: str
+    DEEPSEEK_API_KEY: str
     ELEVENLABS_API_KEY: str
     MINIMAX_API_KEY: str
-    MINIMAX_GROUP_ID: str # Added MINIMAX_GROUP_ID
+    MINIMAX_GROUP_ID: str
     SPOTIFY_CLIENT_ID: str
     SPOTIFY_CLIENT_SECRET: str
     GENIUS_ACCESS_TOKEN: str
@@ -38,4 +39,4 @@ class Settings(BaseSettings):
                     self.MIXED_AUDIO_DIR, self.VIDEO_OUTPUT_DIR]:
             path.mkdir(parents=True, exist_ok=True)
 
-settings = Settings() 
+settings = Settings()

@@ -89,7 +89,7 @@ class TTSGenerator:
             tts_logger.error("MiniMax API key is not configured.")
             return None
 
-        url = f"{self.minimax_base_url}/text_to_speech?GroupId={self.minimax_group_id}"
+        url = f"{self.minimax_base_url}/t2a_v2?GroupId={self.minimax_group_id}"
         
         # Prepare headers but log a redacted version for API key
         logged_headers = {
@@ -170,7 +170,7 @@ class TTSGenerator:
             return self.generate_elevenlabs_tts(text, voice_id=actual_voice_id)
         elif language == "zh":
             provider = "MiniMax"
-            actual_voice_id = voice_id if voice_id else "male-qn-qingse"
+            actual_voice_id = voice_id if voice_id else "Chinese (Mandarin)_Radio_Host"
             tts_logger.info(f"Generating TTS for language '{language}' using {provider} with voice_id: {actual_voice_id} (requested: {selected_voice_id_log}) (text: {text[:50]}...)")
             return self.generate_minimax_tts(text, voice_id=actual_voice_id)
         else:
