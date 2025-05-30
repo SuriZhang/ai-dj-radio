@@ -41,18 +41,32 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-3. Copy `.env.example` to `.env` and fill in your API keys:
+   Key libraries include:
+   - `fastapi`
+   - `pydub`
+   - `ffmpeg-python`
+   - `lyricsgenius>=3.0.1`
+   - `requests`
+   - `beautifulsoup4`
+   - `openai`
+   - `python-dotenv`
+   - `uvicorn`
+   - `yt-dlp`
+
+3. Copy `.env.example` to `.env` (if available, otherwise create it) and fill in your API keys:
 ```bash
 cp .env.example .env
 ```
    Ensure the following API keys and identifiers are set in your `.env` file:
     - `OPENAI_API_KEY`: For OpenAI services (e.g., script generation).
+    - `DEEPSEEK_API_KEY`: (If you plan to use DeepSeek models via an API)
     - `ELEVENLABS_API_KEY`: For ElevenLabs English TTS.
     - `MINIMAX_API_KEY`: For MiniMax Chinese TTS.
     - `MINIMAX_GROUP_ID`: Group ID for MiniMax API.
-    - `SPOTIFY_CLIENT_ID`: For Spotify integration (if used).
-    - `SPOTIFY_CLIENT_SECRET`: For Spotify integration (if used).
-    - `GENIUS_ACCESS_TOKEN`: For Genius lyrics fetching (if used).
+    - `SPOTIFY_CLIENT_ID`: Your Spotify App Client ID. Required for fetching song metadata.
+    - `SPOTIFY_CLIENT_SECRET`: Your Spotify App Client Secret. Required for fetching song metadata.
+    - `GENIUS_ACCESS_TOKEN`: Your Genius API Access Token. Required for fetching song lyrics.
+    - (Refer to `backend/config.py` for a complete list of potential environment variables)
 
 ## Development
 

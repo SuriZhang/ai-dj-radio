@@ -1,5 +1,7 @@
 import requests
 from typing import Optional, Dict, List
+import lyricsgenius # Add this import
+import re # Add this import for regex operations
 from ..config import settings
 
 class SpotifyMetadataFetcher:
@@ -201,3 +203,120 @@ class SpotifyMetadataFetcher:
         except Exception as e:
             print(f"Error getting track info: {e}")
             return None 
+
+
+class LyricsFetcher:
+    """
+    Handles fetching song lyrics.
+    """
+    def __init__(self):
+        """
+        Initializes the LyricsFetcher.
+        Sets up API keys or configurations for Genius.
+        """
+        if settings.GENIUS_ACCESS_TOKEN:
+            self.genius = lyricsgenius.Genius(settings.GENIUS_ACCESS_TOKEN, 
+                                              verbose=False, 
+                                              remove_section_headers=True,
+                                              timeout=15, # Increased timeout
+                                              retries=2) # Added retries
+        else:
+            self.genius = None
+            print("GENIUS_ACCESS_TOKEN not found. Lyrics fetching will be disabled.")
+
+    def fetch_lyrics(self, title: str, artist: str) -> Optional[str]:
+        """
+        Fetches lyrics for a given song title and artist using Genius.
+
+        Args:
+            title (str): The title of the song.
+            artist (str): The artist of the song.
+
+        Returns:
+            Optional[str]: The lyrics as a single string if found, otherwise None.
+        """
+        if not self.genius:
+            print("LyricsFetcher not initialized. Skipping lyrics search.")
+            return None
+        try:
+            # Sanitize title and artist to improve search results
+            # Remove content in parentheses and common terms like "feat." or "with"
+            clean_title = re.sub(r'\s*\(.*?\)\s*', '', title).strip()
+            clean_artist = re.sub(r'\s*\(.*?\)\s*', '', artist).split('feat.')[0].split('with')[0].strip()
+
+            song = self.genius.search_song(clean_title, clean_artist)
+            if song:
+                lyrics = song.lyrics
+                # Remove the first line if it's typically "Artist - Title Lyrics" or similar
+                # and also remove song structure annotations like [Chorus], [Verse], etc.
+                # and common "Embed" text.
+                lines = lyrics.split('\n')
+                if lines:
+                    # Check if the first line is a title header
+                    if clean_title.lower() in lines[0].lower() and clean_artist.lower() in lines[0].lower() and "lyrics" in lines[0].lower():
+                        lines = lines[1:]
+                
+                processed_lyrics = []
+                for line in lines:
+                    # Remove section headers like [Chorus], [Verse 1], etc.
+                    cleaned_line = re.sub(r'^\[.*?\]$', '', line.strip())
+                    # Remove "Embed" and anything after it (often view counts or junk)
+                    if "embed" in cleaned_line.lower(): # case-insensitive check for "embed"
+                        cleaned_line = cleaned_line.lower().split("embed")[0].strip()
+                    # Filter out lines that are just numbers (often view counts left over)
+                    if not cleaned_line.isdigit():
+                        processed_lyrics.append(cleaned_line)
+                
+                lyrics = "\n".join(filter(None, processed_lyrics)) # Remove empty lines
+
+                # Remove "You might also like" sections
+                if "you might also like" in lyrics.lower(): # case-insensitive check
+                    lyrics = lyrics.lower().split("you might also like")[0].strip()
+                
+                # Final cleanup of bracketed text and ensure it's not just whitespace
+                lyrics = re.sub(r'\[.*?\]', '', lyrics).strip()
+                
+                return lyrics if lyrics else None
+            else:
+                print(f"Lyrics not found for {title} by {artist} (Searched for: {clean_title} by {clean_artist}).")
+                return None
+        except requests.exceptions.Timeout:
+            print(f"Timeout while fetching lyrics for {title} by {artist}. Genius API might be slow or down.")
+            return None
+        except Exception as e:
+            # Log the full error for debugging but return a generic message to the user
+            print(f"Error fetching lyrics for {title} by {artist}: {type(e).__name__} - {e}")
+            return None
+
+
+def get_song_metadata(title: str, artist: str) -> Optional[Dict]:
+    """
+    Fetches song metadata from Spotify and lyrics from Genius.
+
+    Args:
+        title (str): The title of the song.
+        artist (str): The artist of the song.
+
+    Returns:
+        Optional[Dict]: A dictionary containing song metadata and lyrics,
+                         or None if essential Spotify metadata cannot be fetched.
+    """
+    spotify_fetcher = SpotifyMetadataFetcher()
+    lyrics_fetcher = LyricsFetcher()
+
+    print(f"Fetching Spotify metadata for {title} by {artist}...")
+    spotify_data = spotify_fetcher.process_song(title, artist)
+
+    if spotify_data is None:
+        print(f"Could not fetch critical metadata from Spotify for {title} by {artist}. Aborting.")
+        return None
+
+    print(f"Fetching lyrics for {title} by {artist}...")
+    lyrics_data = lyrics_fetcher.fetch_lyrics(title, artist)
+
+    return {
+        "title": title,
+        "artist": artist,
+        "spotify_metadata": spotify_data,
+        "lyrics": lyrics_data
+    }
