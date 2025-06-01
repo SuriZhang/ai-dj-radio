@@ -3,6 +3,8 @@ from typing import Optional
 import uuid # Added for unique filenames
 from pydub import AudioSegment
 from pydub.exceptions import CouldntDecodeError
+import os
+import time
 from backend.config import settings
 from backend.core.logger import mixer_logger # Import the new logger
 
@@ -268,7 +270,7 @@ class AudioMixer:
             return None
 
     def mix_song_with_dj(self, music_path, intro_voice_path, outro_voice_path=None, 
-             intro_duration_ms=10000, music_fade_in_duration_ms=3000, 
+             intro_duration_ms=10000, music_fade_in_duration_ms=1000, 
              intro_music_volume_reduction=0.3, music_start_delay_ms=0,
              target_voice_db=-14.0, min_voice_music_diff_db=6.0):
         """
@@ -409,6 +411,8 @@ class AudioMixer:
         
         try:
             final_mix.export(output_path, format=output_format)
+            creation_time = time.time()
+            os.utime(output_path, (creation_time, creation_time))
             mixer_logger.info(f"Successfully exported DJ mixed audio to: {output_path}")
             return output_path
         except Exception as e:

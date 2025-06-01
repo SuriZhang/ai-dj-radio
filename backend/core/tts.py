@@ -3,9 +3,9 @@ from pathlib import Path
 from backend.config import settings
 import uuid
 from typing import Optional
-from backend.core.logger import tts_logger # Assuming tts_logger is in logger.py
-# import logging # Fallback if the above import fails
-# tts_logger = logging.getLogger(__name__) # Fallback
+import os
+import time
+from backend.core.logger import tts_logger 
 
 
 class TTSGenerator:
@@ -100,7 +100,9 @@ class TTSGenerator:
                         try:
                             with open(filepath, 'wb') as f:
                                 f.write(audio_bytes)
-                            
+                                creation_time = time.time()
+                                os.utime(filepath, (creation_time, creation_time))
+                                print(f"Audio file '{filepath}' saved with creation timestamp.")
                             # Extract metadata from response
                             metadata = {
                                 "extra_info": response_data.get("extra_info", {}),

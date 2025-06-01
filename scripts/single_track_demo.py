@@ -109,12 +109,13 @@ def main():
         f"*{sanitized_title}*{sanitized_artist}*"   # Fallback for reversed order
     ]
     
+    # Search in /data/raw directory for exact match pattern
     potential_audio_files = []
-    for pattern in expected_patterns:
-        potential_audio_files.extend(output_path.glob(f"{pattern}.wav"))
-        potential_audio_files.extend(output_path.glob(f"{pattern}.mp3"))
-        if potential_audio_files:  # Stop at first pattern that finds files
-            break
+    
+    if settings.RAW_AUDIO_DIR.exists():
+        # Look for exact match pattern: {artist}-{title}.{ext}
+        exact_pattern = f"{sanitized_artist}-{sanitized_title}"
+        potential_audio_files.extend(settings.RAW_AUDIO_DIR.glob(f"{exact_pattern}.mp3"))
     
     if potential_audio_files:
         song_audio_path = str(potential_audio_files[0])
@@ -207,6 +208,10 @@ def main():
     # F. Step 5: Generate TTS for DJ Script
     script_logger.info("Step 5: Generating TTS for DJ script...")
     voice_id = args.voice_id_elevenlabs if script_lang == "en" else args.voice_id_minimax
+    
+    # Add pauses between words using <#x#>
+    dj_script_text = dj_script_text.replace("。", "<#0.5#>") 
+    script_logger.debug(f"DJ script text after adding pauses: {dj_script_text}")
     tts_result = tts_generator.generate_tts(dj_script_text, script_lang, voice_id=voice_id)
     
     if not tts_result:
@@ -278,8 +283,8 @@ def main():
         intro_voice_path=Path(tts_audio_path),
         outro_voice_path=None,
         intro_duration_ms=intro_duration_ms,
-        music_fade_in_duration_ms=3000,
-        intro_music_volume_reduction=0.3,
+        music_fade_in_duration_ms=1000,
+        intro_music_volume_reduction=0.2,
         music_start_delay_ms=music_start_delay_ms  # New parameter
     )
     if not final_mixed_audio_path or not Path(final_mixed_audio_path).exists(): # Ensure Path object

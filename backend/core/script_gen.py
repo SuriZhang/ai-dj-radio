@@ -189,7 +189,7 @@ class ScriptGenerator:
                 "messages": [
                     {
                         "role": "system",
-                        "content": "你是一位中文深夜电台的DJ，声音温柔、文艺、富有画面感。你擅长在歌曲播放前，用安静、抒情的语言，陪伴听众进入一段私密的聆听时光。你的介绍词不使用任何音效提示或括号内容，只表达你内心的话语，像朋友在夜里低声倾诉。"
+                        "content": "你是一位资深的中文陪伴型电台DJ，声音温柔、文艺、富有画面感。你擅长在歌曲播放前，用安静、抒情的语言，陪伴听众进入一段私密的聆听时光。你的介绍词不使用任何音效提示或括号内容，只表达你内心的话语，像朋友在夜里低声倾诉。"
                     },
                     {"role": "user", 
                     "content": f"请为以下歌曲生成一段电台DJ的开场介绍词，风格要文艺、抒情，语气温柔自然，充满陪伴感。语言不夸张、不故作深沉，要像一个在深夜与你并肩而坐的老朋友，在轻声为你讲述这首歌的心情与背景\n\n{prompt}\n\n要求：字数控制在{target_chars-5}~{target_chars}字之间"}
@@ -220,7 +220,7 @@ class ScriptGenerator:
                     cost_yuan_input = (prompt_tokens / 1_000_000) * 2.0
                     
                     script_logger.info(f"DeepSeek token usage - Prompt: {prompt_tokens}, Completion: {completion_tokens}, Total: {total_tokens}")
-                    script_logger.info(f"DeepSeek cost - ¥{cost_yuan_input} for {[prompt_tokens]} prompt tokens, ¥{cost_yuan_output:.6f} yuan for {completion_tokens} completion tokens")
+                    script_logger.info(f"DeepSeek cost - Total: ¥{cost_yuan_input+cost_yuan_output}")
                 else:
                     script_logger.warning("No usage information available in DeepSeek response")
                 
