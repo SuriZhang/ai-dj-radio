@@ -24,62 +24,10 @@ class TTSGenerator:
         self.minimax_base_url = "https://api.minimax.chat/v1"
         tts_logger.info("TTSGenerator initialized")
 
-    def generate_elevenlabs_tts(self, text: str, voice_id: str = "21m00Tcm4TlvDq8ikWAM") -> Optional[Path]:
-        """
-        Generates TTS audio using ElevenLabs API and saves it to a file.
-        """
-        tts_logger.info(f"Attempting to generate ElevenLabs TTS for voice_id: {voice_id}")
-        url = f"{self.elevenlabs_base_url}/text-to-speech/{voice_id}"
-        
-        headers = {
-            "Accept": "audio/mpeg",
-            "Content-Type": "application/json",
-            "xi-api-key": "REDACTED_API_KEY" # Do not log the actual key
-        }
-        if self.elevenlabs_api_key: # Check if API key is present before making a call
-             headers["xi-api-key"] = self.elevenlabs_api_key
-        else:
-            tts_logger.error("ElevenLabs API key is not configured.")
-            return None
-
-        data = {
-            "text": text,
-            "model_id": "eleven_multilingual_v2", 
-            "voice_settings": {
-                "stability": 0.5,
-                "similarity_boost": 0.75
-            }
-        }
-        
-        try:
-            response = requests.post(url, json=data, headers=headers, timeout=60)
-            
-            if response.status_code == 200:
-                audio_dir = Path(settings.TTS_AUDIO_DIR)
-                audio_dir.mkdir(parents=True, exist_ok=True) # Ensure directory exists
-                filename = f"elevenlabs_{uuid.uuid4().hex[:10]}.mp3"
-                filepath = audio_dir / filename
-                try:
-                    with open(filepath, 'wb') as f:
-                        f.write(response.content)
-                    tts_logger.info(f"Successfully generated ElevenLabs TTS: {filepath} (text: {text[:50]}...)")
-                    return filepath
-                except IOError as e:
-                    tts_logger.error(f"Failed to save ElevenLabs TTS audio to {filepath}: {e} (text: {text[:50]}...)")
-                    return None
-            else:
-                tts_logger.error(f"ElevenLabs API request failed with status {response.status_code}: {response.text} (text: {text[:50]}...)")
-                return None
-        except requests.exceptions.RequestException as e:
-            tts_logger.error(f"ElevenLabs TTS API request failed: {e} (text: {text[:50]}...)")
-            return None
-        except Exception as e:
-            tts_logger.error(f"An unexpected error occurred during ElevenLabs TTS generation: {e} (text: {text[:50]}...)")
-            return None
-
-    def generate_minimax_tts(self, text: str, voice_id: str = "male-qn-qingse") -> Optional[Path]:
+    def generate_minimax_tts(self, text: str, voice_id: str = "Chinese (Mandarin)_Radio_Host") -> Optional[tuple]:
         """
         Generates TTS audio using MiniMax API and saves it to a file.
+        Returns tuple of (filepath, metadata) where metadata contains extra_info and trace_id.
         """
         tts_logger.info(f"Attempting to generate MiniMax TTS for voice_id: {voice_id}")
         if not self.minimax_group_id: # Check if group_id is None (due to previous error) or empty
@@ -152,8 +100,24 @@ class TTSGenerator:
                         try:
                             with open(filepath, 'wb') as f:
                                 f.write(audio_bytes)
+                            
+                            # Extract metadata from response
+                            metadata = {
+                                "extra_info": response_data.get("extra_info", {}),
+                                "trace_id": response_data.get("trace_id", ""),
+                                "provider": "minimax"
+                            }
+                            
+                            # Log metadata
+                            extra_info = metadata["extra_info"]
+                            if extra_info:
+                                tts_logger.info(f"MiniMax TTS metadata - Audio length: {extra_info.get('audio_length', 'N/A')}ms, "
+                                              f"Size: {extra_info.get('audio_size', 'N/A')} bytes, "
+                                              f"Word count: {extra_info.get('word_count', 'N/A')}, "
+                                              f"Trace ID: {metadata.get('trace_id', 'N/A')}")
+                            
                             tts_logger.info(f"Successfully generated MiniMax TTS: {filepath} (text: {text[:50]}...)")
-                            return filepath
+                            return (filepath, metadata)
                         except IOError as e:
                             tts_logger.error(f"Failed to save MiniMax TTS audio to {filepath}: {e} (text: {text[:50]}...)")
                             return None
@@ -174,9 +138,72 @@ class TTSGenerator:
             tts_logger.error(f"An unexpected error occurred during MiniMax TTS generation: {e} (text: {text[:50]}...)")
             return None
 
-    def generate_tts(self, text: str, language: str, voice_id: Optional[str] = None) -> Optional[Path]:
+    def generate_elevenlabs_tts(self, text: str, voice_id: str = "21m00Tcm4TlvDq8ikWAM") -> Optional[tuple]:
+        """
+        Generates TTS audio using ElevenLabs API and saves it to a file.
+        Returns tuple of (filepath, metadata) for consistency with MiniMax method.
+        """
+        tts_logger.info(f"Attempting to generate ElevenLabs TTS for voice_id: {voice_id}")
+        url = f"{self.elevenlabs_base_url}/text-to-speech/{voice_id}"
+        
+        headers = {
+            "Accept": "audio/mpeg",
+            "Content-Type": "application/json",
+            "xi-api-key": "REDACTED_API_KEY" # Do not log the actual key
+        }
+        if self.elevenlabs_api_key: # Check if API key is present before making a call
+             headers["xi-api-key"] = self.elevenlabs_api_key
+        else:
+            tts_logger.error("ElevenLabs API key is not configured.")
+            return None
+
+        data = {
+            "text": text,
+            "model_id": "eleven_multilingual_v2", 
+            "voice_settings": {
+                "stability": 0.5,
+                "similarity_boost": 0.75
+            }
+        }
+        
+        try:
+            response = requests.post(url, json=data, headers=headers, timeout=60)
+            
+            if response.status_code == 200:
+                audio_dir = Path(settings.TTS_AUDIO_DIR)
+                audio_dir.mkdir(parents=True, exist_ok=True) # Ensure directory exists
+                filename = f"elevenlabs_{uuid.uuid4().hex[:10]}.mp3"
+                filepath = audio_dir / filename
+                try:
+                    with open(filepath, 'wb') as f:
+                        f.write(response.content)
+                    
+                    # Create metadata for consistency
+                    metadata = {
+                        "provider": "elevenlabs",
+                        "extra_info": {},
+                        "trace_id": ""
+                    }
+                    
+                    tts_logger.info(f"Successfully generated ElevenLabs TTS: {filepath} (text: {text[:50]}...)")
+                    return (filepath, metadata)
+                except IOError as e:
+                    tts_logger.error(f"Failed to save ElevenLabs TTS audio to {filepath}: {e} (text: {text[:50]}...)")
+                    return None
+            else:
+                tts_logger.error(f"ElevenLabs API request failed with status {response.status_code}: {response.text} (text: {text[:50]}...)")
+                return None
+        except requests.exceptions.RequestException as e:
+            tts_logger.error(f"ElevenLabs TTS API request failed: {e} (text: {text[:50]}...)")
+            return None
+        except Exception as e:
+            tts_logger.error(f"An unexpected error occurred during ElevenLabs TTS generation: {e} (text: {text[:50]}...)")
+            return None
+
+    def generate_tts(self, text: str, language: str, voice_id: Optional[str] = None) -> Optional[tuple]:
         """
         Generates TTS audio based on the specified language.
+        Returns tuple of (filepath, metadata).
         """
         provider = "Unknown"
         selected_voice_id_log = voice_id if voice_id else "default"
