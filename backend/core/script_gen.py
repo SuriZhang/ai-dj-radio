@@ -165,7 +165,7 @@ class ScriptGenerator:
         
         Args:
             prompt (str): The formatted prompt
-            max_tokens (int): Maximum tokens for generation
+            intro_duration (float): Duration for the intro in seconds
             
         Returns:
             Optional[str]: Generated script or None if failed
@@ -186,12 +186,16 @@ class ScriptGenerator:
             data = {
                 "model": settings.DEEPSEEK_MODEL,
                 "messages": [
-                    {"role": "system", "content": "你是一位专业的中文电台DJ。请生成纯文字的DJ介绍词，不要包含任何音效提示、音乐指示或括号标记（如【音乐淡入】、【开场音乐】等）。只需要DJ说话的内容。风格要自然、亲切、专业。"},
-                    {"role": "user", "content": f"请为这首歌生成一段中文DJ介绍词，只要DJ说的话，不要任何音效或音乐提示：\n\n{prompt}\n\n要求：\n1. 只包含DJ说话的内容\n2. 不要包含【】括号内的音效提示\n3. 语言生动有趣，介绍歌曲和艺人\n4. 内容完整连贯\n4. 总字符数不超过{target_chars}个字符"}
+                    {
+                        "role": "system",
+                        "content": "你是一位中文深夜电台的DJ，声音温柔、文艺、富有画面感。你擅长在歌曲播放前，用安静、抒情的语言，陪伴听众进入一段私密的聆听时光。你的介绍词不使用任何音效提示或括号内容，只表达你内心的话语，像朋友在夜里低声倾诉。"
+                    },
+                    {"role": "user", 
+                    "content": f"请为以下歌曲生成一段电台DJ的开场介绍词，风格要文艺、抒情，语气温柔自然，充满陪伴感。语言不夸张、不故作深沉，要像一个在深夜与你并肩而坐的老朋友，在轻声为你讲述这首歌的心情与背景\n\n{prompt}\n\n要求：字数控制在{target_chars-5}~{target_chars+5}字之间"}
                 ],
                 "temperature": self.temperature,
-                "stop": ["[END]", "歌词开始:", "First lyrics:"]
             }
+            script_logger.info(f"Sending request to DeepSeek API: {data}")
             
             response = requests.post(
                 self.deepseek_api_url,
@@ -204,9 +208,20 @@ class ScriptGenerator:
                 result = response.json()
                 script = result["choices"][0]["message"]["content"].strip()
                 
-                # Check if response seems complete
-                if len(script) < 50:  # Very short response might be incomplete
-                    script_logger.warning("Generated script seems too short, might be incomplete")
+                # Extract token usage and calculate cost
+                if "usage" in result:
+                    total_tokens = result["usage"].get("total_tokens", 0)
+                    prompt_tokens = result["usage"].get("prompt_tokens", 0)
+                    completion_tokens = result["usage"].get("completion_tokens", 0)
+                    
+                    # DeepSeek pricing: 8 yuan per 1 million tokens output (completion tokens)
+                    cost_yuan_output = (completion_tokens / 1_000_000) * 8.0
+                    cost_yuan_input = (prompt_tokens / 1_000_000) * 2.0
+                    
+                    script_logger.info(f"DeepSeek token usage - Prompt: {prompt_tokens}, Completion: {completion_tokens}, Total: {total_tokens}")
+                    script_logger.info(f"DeepSeek cost - ¥{cost_yuan_input} for {[prompt_tokens]} prompt tokens, ¥{cost_yuan_output:.6f} yuan for {completion_tokens} completion tokens")
+                else:
+                    script_logger.warning("No usage information available in DeepSeek response")
                 
                 script_logger.info(f"Successfully generated script with DeepSeek ({len(script)} characters)")
                 return script
@@ -246,7 +261,7 @@ class ScriptGenerator:
             base_prompt = self.prompt_template.format(
                 title=metadata.get("title", ""),
                 artist=metadata.get("artist", ""),
-                genres=", ".join(metadata.get("genres", [])),
+                genres=", ".join(metadata.get("spotify_metadata", {}).get("genres", [])),
                 moods=", ".join(metadata.get("moods", [])),
                 tempo=metadata.get("tempo", 0),
                 intro_duration=metadata.get("intro_duration", 10)
