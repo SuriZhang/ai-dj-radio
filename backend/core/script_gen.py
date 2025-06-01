@@ -181,7 +181,8 @@ class ScriptGenerator:
             }
             
             # Calculate target character count for the duration
-            target_chars = int(intro_duration * 3)  
+            # Based on experiments: TTS outputs 50 Chinese characters per 10 seconds (5 chars/second)
+            target_chars = int(intro_duration * 5)  
             
             data = {
                 "model": settings.DEEPSEEK_MODEL,

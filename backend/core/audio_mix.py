@@ -269,13 +269,14 @@ class AudioMixer:
 
     def mix_song_with_dj(self, music_path, intro_voice_path, outro_voice_path=None, 
                  intro_duration_ms=10000, music_fade_in_duration_ms=3000, 
-                 intro_music_volume_reduction=0.3):
+                 intro_music_volume_reduction=0.3, music_start_delay_ms=0):
         """
         Mix song with DJ voice, applying smooth volume transitions
         
         Args:
             music_fade_in_duration_ms: Duration for gradual music volume increase after intro
             intro_music_volume_reduction: Volume reduction factor during intro (0.0-1.0)
+            music_start_delay_ms: Delay before music starts (for short intros)
         """
         from pydub import AudioSegment
         import math
@@ -283,25 +284,49 @@ class AudioMixer:
         # Load audio files
         music = AudioSegment.from_file(music_path)
         intro_voice = AudioSegment.from_file(intro_voice_path)
+        mixer_logger.info(f"Mixing song with DJ voice. Music: {music_path}, Intro voice: {intro_voice_path}")
         
         # Convert volume reduction factor to decibels
         intro_music_volume_db = 20 * math.log10(intro_music_volume_reduction) if intro_music_volume_reduction > 0 else -60
         
-        # Create the intro section with reduced music volume
-        intro_music_section = music[:intro_duration_ms] + intro_music_volume_db
+        if music_start_delay_ms > 0:
+            # Handle case where DJ talks before music starts
+            mixer_logger.info(f"Music will start {music_start_delay_ms}ms after DJ begins")
+            
+            # Part 1: DJ voice only (no background music)
+            voice_only_section = intro_voice[:music_start_delay_ms]
+            
+            # Part 2: DJ voice with background music
+            remaining_voice = intro_voice[music_start_delay_ms:]
+            music_under_voice_duration = len(remaining_voice)
+            
+            if music_under_voice_duration > 0:
+                intro_music_section = music[:music_under_voice_duration] + intro_music_volume_db
+                voice_with_music = intro_music_section.overlay(remaining_voice)
+            else:
+                voice_with_music = AudioSegment.empty()
+            
+            # Combine voice-only and voice-with-music sections
+            intro_mixed = voice_only_section + voice_with_music
+            
+            # Rest of the music starts after the intro
+            remaining_music_start_time = music_under_voice_duration
+            
+        else:
+            # Original logic: music starts immediately with DJ voice
+            intro_music_section = music[:intro_duration_ms] + intro_music_volume_db
+            intro_mixed = intro_music_section.overlay(intro_voice)
+            remaining_music_start_time = intro_duration_ms
         
-        # Mix intro voice with reduced volume music
-        intro_mixed = intro_music_section.overlay(intro_voice)
-        
-        # Create smooth transition section
-        transition_start = intro_duration_ms
-        transition_end = intro_duration_ms + music_fade_in_duration_ms
+        # Create smooth transition section for remaining music
+        transition_start = remaining_music_start_time
+        transition_end = remaining_music_start_time + music_fade_in_duration_ms
         
         if transition_end <= len(music):
             # Extract transition section
             transition_section = music[transition_start:transition_end]
             
-            # Apply gradual volume increase from intro_music_volume to 1.0
+            # Apply gradual volume increase
             fade_in_section = AudioSegment.silent(duration=0)
             step_duration = 100  # 100ms steps for smooth transition
             steps = music_fade_in_duration_ms // step_duration
@@ -310,7 +335,7 @@ class AudioMixer:
                 start_time = i * step_duration
                 end_time = min((i + 1) * step_duration, music_fade_in_duration_ms)
                 
-                # Calculate volume for this step (linear interpolation in dB space)
+                # Calculate volume for this step
                 progress = i / steps
                 current_volume_factor = intro_music_volume_reduction + (1.0 - intro_music_volume_reduction) * progress
                 current_volume_db = 20 * math.log10(current_volume_factor) if current_volume_factor > 0 else -60
@@ -325,10 +350,10 @@ class AudioMixer:
             final_mix = intro_mixed + fade_in_section + remaining_music
         else:
             # If song is shorter than intro + transition, just use what we have
-            final_mix = intro_mixed + music[intro_duration_ms:]
+            final_mix = intro_mixed + music[remaining_music_start_time:]
         
-        # Export mixed audio (consistent with other methods)
-        output_format = music_path.suffix.lstrip('.') or 'mp3'  # Use original format or default to MP3
+        # Export mixed audio
+        output_format = music_path.suffix.lstrip('.') or 'mp3'
         output_filename = f"{music_path.stem}_dj_mixed_{uuid.uuid4().hex[:8]}.{output_format}"
         output_path = self.mixed_audio_dir / output_filename
         

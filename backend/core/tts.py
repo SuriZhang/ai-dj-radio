@@ -52,7 +52,7 @@ class TTSGenerator:
         }
         
         payload = {
-            "model": "speech-02-turbo",
+            "model": "speech-02-hd",
             "text": text,
             "stream": False,  # Explicitly set to False for non-streaming
             "voice_setting": {
@@ -70,7 +70,7 @@ class TTSGenerator:
         }
         
         # Log only non-sensitive parts of data or a summary
-        tts_logger.debug(f"MiniMax request data: voice_id={voice_id}, model='speech-02-turbo', text_length={len(text)}")
+        tts_logger.debug(f"MiniMax request data: voice_id={voice_id}, model='speech-02-hd', text_length={len(text)}")
 
         try:
             response = requests.post(url, json=payload, headers=headers, timeout=60)
@@ -108,15 +108,24 @@ class TTSGenerator:
                                 "provider": "minimax"
                             }
                             
+                            # Calculate cost based on usage_characters
+                            extra_info = metadata["extra_info"]
+                            cost_yuan = 0.0
+                            if extra_info.get("usage_characters"):
+                                usage_chars = extra_info["usage_characters"]
+                                cost_yuan = (usage_chars / 10000) * 3.5  # 3.5 yuan per 10K characters
+                                metadata["cost_yuan"] = cost_yuan
+                            
                             # Log metadata
                             extra_info = metadata["extra_info"]
                             if extra_info:
                                 tts_logger.info(f"MiniMax TTS metadata - Audio length: {extra_info.get('audio_length', 'N/A')}ms, "
                                               f"Size: {extra_info.get('audio_size', 'N/A')} bytes, "
-                                              f"Word count: {extra_info.get('word_count', 'N/A')}, "
+                                              f"Usage Characters: {extra_info.get('usage_characters', 'N/A')}, "
                                               f"Trace ID: {metadata.get('trace_id', 'N/A')}")
                             
-                            tts_logger.info(f"Successfully generated MiniMax TTS: {filepath} (text: {text[:50]}...)")
+                            tts_logger.info(f"Successfully generated MiniMax TTS: {filepath}")
+                            tts_logger.info(f"MiniMax TTS cost: {cost_yuan:.2f} yuan")
                             return (filepath, metadata)
                         except IOError as e:
                             tts_logger.error(f"Failed to save MiniMax TTS audio to {filepath}: {e} (text: {text[:50]}...)")

@@ -1,6 +1,7 @@
 import yt_dlp
 from pathlib import Path
 from typing import Optional, Tuple
+import re
 from ..config import settings
 
 class YouTubeDownloader:
@@ -26,6 +27,15 @@ class YouTubeDownloader:
             'no_warnings': True,
         }
 
+    def _sanitize_filename(self, text: str) -> str:
+        """
+        Sanitize text for use in filenames by removing/replacing problematic characters.
+        """
+        # Remove or replace characters that are problematic in filenames
+        text = re.sub(r'[<>:"/\\|?*]', '', text)
+        text = re.sub(r'\s+', ' ', text)  # Replace multiple spaces with single space
+        return text.strip()
+
     def search_song(self, title: str, artist: str) -> Optional[str]:
         """
         Search for a song on YouTube and return the best matching video ID.
@@ -50,25 +60,61 @@ class YouTubeDownloader:
                 return None
         return None
 
-    def download_song(self, video_id: str) -> Optional[Path]:
+    def download_song(self, video_id: str, title: str, artist: str) -> Optional[Path]:
         """
-        Download a song from YouTube using its video ID.
+        Download a song from YouTube using its video ID with custom filename.
         
         Args:
             video_id (str): The YouTube video ID
+            title (str): The song title
+            artist (str): The artist name
             
         Returns:
             Optional[Path]: Path to the downloaded audio file if successful, None otherwise
         """
         try:
-            with yt_dlp.YoutubeDL(self.ydl_opts) as ydl:
+            # Create custom filename
+            sanitized_artist = self._sanitize_filename(artist)
+            sanitized_title = self._sanitize_filename(title)
+            custom_filename = f"{sanitized_artist}-{sanitized_title}"
+            
+            # Update ydl_opts with custom filename - use the target format directly
+            custom_opts = self.ydl_opts.copy()
+            custom_opts['outtmpl'] = str(settings.RAW_AUDIO_DIR / f'{custom_filename}.%(ext)s')
+            
+            with yt_dlp.YoutubeDL(custom_opts) as ydl:
                 info = ydl.extract_info(video_id, download=True)
                 if info:
-                    # Get the filename from the info dict
-                    filename = ydl.prepare_filename(info)
-                    # Convert to the correct extension
-                    audio_path = Path(filename).with_suffix(f'.{settings.AUDIO_OUTPUT_FORMAT}')
-                    return audio_path if audio_path.exists() else None
+                    # After post-processing, the file should have the target format extension
+                    expected_path = settings.RAW_AUDIO_DIR / f"{custom_filename}.{settings.AUDIO_OUTPUT_FORMAT}"
+                    
+                    # Check if the file exists with the expected name
+                    if expected_path.exists():
+                        return expected_path
+                    
+                    # Fallback: search for any file with our custom filename pattern
+                    pattern = f"{custom_filename}.*"
+                    matching_files = list(settings.RAW_AUDIO_DIR.glob(pattern))
+                    
+                    if matching_files:
+                        actual_file = matching_files[0]
+                        print(f"Found downloaded file: {actual_file}")
+                        
+                        # If the extension doesn't match our target format, rename it
+                        if actual_file.suffix.lstrip('.') != settings.AUDIO_OUTPUT_FORMAT:
+                            target_path = settings.RAW_AUDIO_DIR / f"{custom_filename}.{settings.AUDIO_OUTPUT_FORMAT}"
+                            try:
+                                actual_file.rename(target_path)
+                                print(f"Renamed {actual_file} to {target_path}")
+                                return target_path
+                            except Exception as rename_error:
+                                print(f"Could not rename file: {rename_error}")
+                                return actual_file  # Return the original file even if rename failed
+                        else:
+                            return actual_file
+                    
+                    print(f"No files found matching pattern: {pattern}")
+                    return None
         except Exception as e:
             print(f"Error downloading song: {e}")
             return None
@@ -87,6 +133,6 @@ class YouTubeDownloader:
         """
         video_id = self.search_song(title, artist)
         if video_id:
-            audio_path = self.download_song(video_id)
+            audio_path = self.download_song(video_id, title, artist)
             return video_id, audio_path
-        return None, None 
+        return None, None
