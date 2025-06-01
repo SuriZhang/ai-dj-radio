@@ -435,3 +435,26 @@ class AudioMixer:
         except Exception as e:
             mixer_logger.error(f"Failed to export mixed audio to {output_path}: {e}")
             return None
+        
+
+
+
+
+import librosa 
+import pyloudnorm as pyln
+
+def gain_audio(fn, target_lufs=-34.5):
+    y, sr = librosa.load(fn, sr=None)
+    
+    meter = pyln.Meter(sr)
+    lufs = meter.integrated_loudness(y)
+
+    lufs_gain = target_lufs - lufs
+    y_gained = y * (10 ** (lufs_gain / 20))
+
+    sf.write(fn.replace('.mp3', f'_gained.mp3'), y_gained, sr)
+
+for audio_file in mp3_files:
+    if audio_file == './data\tts.mp3':
+        continue
+    gain_audio(audio_file, target_lufs=-34.5)
