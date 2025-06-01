@@ -103,47 +103,66 @@ class TTSGenerator:
             "Content-Type": "application/json"
         }
         
-        data = {
-            "voice_id": voice_id,
-            "text": text, # Text is fine to log for debugging purposes if needed
-            "model": "speech-01", 
-            "speed": 1.0,
-            "vol": 1.0,
-            "pitch": 0,
+        payload = {
+            "model": "speech-02-turbo",
+            "text": text,
+            "stream": False,  # Explicitly set to False for non-streaming
+            "voice_setting": {
+                "voice_id": voice_id,
+                "speed": 1.0,
+                "vol": 1.0,
+                "pitch": 0
+            },
+            "audio_setting": {
+                "sample_rate": 32000,
+                "bitrate": 128000,
+                "format": "mp3",
+                "channel": 1
+            }
         }
+        
         # Log only non-sensitive parts of data or a summary
-        tts_logger.debug(f"MiniMax request data: voice_id={voice_id}, model='speech-01', text_length={len(text)}")
+        tts_logger.debug(f"MiniMax request data: voice_id={voice_id}, model='speech-02-turbo', text_length={len(text)}")
 
         try:
-            response = requests.post(url, json=data, headers=headers, timeout=60)
+            response = requests.post(url, json=payload, headers=headers, timeout=60)
             
             if response.status_code == 200:
                 try:
-                    # Attempt to parse JSON to check for MiniMax specific errors
+                    # Parse JSON response for non-streaming mode
                     response_data = response.json()
-                    if response_data.get("base_resp", {}).get("status_code") != 0 : 
+                    
+                    # Check for MiniMax specific errors
+                    if response_data.get("base_resp", {}).get("status_code") != 0:
                         error_msg = response_data.get('base_resp', {}).get('status_msg', 'Unknown MiniMax API error')
                         tts_logger.error(f"MiniMax API returned error in response body: {error_msg} (text: {text[:50]}...)")
                         return None
-                    # If base_resp.status_code is 0, it implies success with JSON response.
-                    tts_logger.info("MiniMax API returned JSON with base_resp.status_code == 0. Assuming audio in response.content.")
-
-                except requests.exceptions.JSONDecodeError:
-                    # This is the expected path if audio is sent directly as binary
-                    tts_logger.debug("MiniMax response is not JSON, assuming direct audio stream.")
-                    # No specific action needed here, will proceed to save response.content
-
-                audio_dir = Path(settings.TTS_AUDIO_DIR)
-                # audio_dir.mkdir(parents=True, exist_ok=True) # This is handled by settings initialization
-                filename = f"minimax_{uuid.uuid4().hex[:10]}.mp3"
-                filepath = audio_dir / filename
-                try:
-                    with open(filepath, 'wb') as f:
-                        f.write(response.content) 
-                    tts_logger.info(f"Successfully generated MiniMax TTS: {filepath} (text: {text[:50]}...)")
-                    return filepath
-                except IOError as e:
-                    tts_logger.error(f"Failed to save MiniMax TTS audio to {filepath}: {e} (text: {text[:50]}...)")
+                    
+                    # Extract audio data from response
+                    if "data" in response_data and "audio" in response_data["data"]:
+                        audio_hex = response_data["data"]["audio"]
+                        # Convert hex string to bytes
+                        audio_bytes = bytes.fromhex(audio_hex)
+                        
+                        audio_dir = Path(settings.TTS_AUDIO_DIR)
+                        audio_dir.mkdir(parents=True, exist_ok=True) # Ensure directory exists
+                        filename = f"minimax_{uuid.uuid4().hex[:10]}.mp3"
+                        filepath = audio_dir / filename
+                        
+                        try:
+                            with open(filepath, 'wb') as f:
+                                f.write(audio_bytes)
+                            tts_logger.info(f"Successfully generated MiniMax TTS: {filepath} (text: {text[:50]}...)")
+                            return filepath
+                        except IOError as e:
+                            tts_logger.error(f"Failed to save MiniMax TTS audio to {filepath}: {e} (text: {text[:50]}...)")
+                            return None
+                    else:
+                        tts_logger.error(f"MiniMax API response missing audio data: {response_data} (text: {text[:50]}...)")
+                        return None
+                        
+                except (requests.exceptions.JSONDecodeError, KeyError, ValueError) as e:
+                    tts_logger.error(f"Failed to parse MiniMax API response: {e} (text: {text[:50]}...)")
                     return None
             else:
                 tts_logger.error(f"MiniMax API request failed with HTTP status {response.status_code}: {response.text} (text: {text[:50]}...)")

@@ -267,116 +267,75 @@ class AudioMixer:
             mixer_logger.error(f"Failed to export mixed audio: {e}")
             return None
 
-    def mix_song_with_dj(self, music_path: Path, 
-                         intro_voice_path: Optional[Path] = None, outro_voice_path: Optional[Path] = None,
-                         intro_duration_ms: int = 10000, outro_duration_ms: int = 15000,
-                         music_fade_len_ms: int = 1000, voice_gain_db: float = 0,
-                         music_reduction_db: float = 7) -> Optional[Path]:
+    def mix_song_with_dj(self, music_path, intro_voice_path, outro_voice_path=None, 
+                 intro_duration_ms=10000, music_fade_in_duration_ms=3000, 
+                 intro_music_volume_reduction=0.3):
         """
-        Mixes a song with optional DJ voiceovers for intro and/or outro.
-
+        Mix song with DJ voice, applying smooth volume transitions
+        
         Args:
-            music_path (Path): Path to the original music file.
-            intro_voice_path (Optional[Path]): Path to the intro voiceover file.
-            outro_voice_path (Optional[Path]): Path to the outro voiceover file.
-            intro_duration_ms (int): Duration for the intro music segment under voice.
-            outro_duration_ms (int): Duration for the outro music segment under voice.
-            music_fade_len_ms (int): Duration for music fade in/out.
-            voice_gain_db (float): Gain to apply to voice segments.
-            music_reduction_db (float): Reduction in music volume under voice.
-
-        Returns:
-            Optional[Path]: Path to the final mixed audio file, or the original music path
-                            if no mixing was performed or all attempts failed.
-                            Returns None if a critical error occurs (e.g., initial music load fails).
+            music_fade_in_duration_ms: Duration for gradual music volume increase after intro
+            intro_music_volume_reduction: Volume reduction factor during intro (0.0-1.0)
         """
-        mixer_logger.info(f"Starting DJ mix for {music_path}")
-
-        # It's crucial to load the initial music first. If this fails, we can't proceed.
-        initial_music_segment = self.load_audio(music_path)
-        if not initial_music_segment:
-            mixer_logger.error(f"Initial music load failed for {music_path}. Aborting DJ mix.")
-            return None # Cannot proceed without the base music.
+        from pydub import AudioSegment
+        import math
         
-        # current_music_path will track the path of the latest version of the audio
-        # It starts as the original music path. If any mixing operation creates a new file,
-        # current_music_path will be updated to point to that new file.
-        current_music_path = music_path
+        # Load audio files
+        music = AudioSegment.from_file(music_path)
+        intro_voice = AudioSegment.from_file(intro_voice_path)
         
-        # This flag helps determine if any new mixed file was actually created.
-        # A bit redundant if we just check current_music_path != music_path at the end,
-        # but can be useful for more complex logic if intermediate files need cleanup.
-        # For now, let's rely on comparing current_music_path with the original music_path.
-
-        # Handle Intro
-        if intro_voice_path:
-            mixer_logger.info(f"Processing intro overlay for {current_music_path} with voice {intro_voice_path}")
-            # We pass current_music_path to overlay_intro. If current_music_path is the original music,
-            # overlay_intro will load it. If it's an intermediate file (e.g. from a previous step, though not in this simple version),
-            # it would load that.
-            intro_mixed_path = self.overlay_intro(
-                current_music_path, intro_voice_path, 
-                intro_duration_ms, music_fade_len_ms, 
-                voice_gain_db, music_reduction_db
-            )
-            if intro_mixed_path:
-                current_music_path = intro_mixed_path # Update to the new mixed file path
-                mixer_logger.info(f"Intro overlay successful. New intermediate path: {current_music_path}")
-            else:
-                mixer_logger.error(f"Intro overlay failed for {music_path} using voice {intro_voice_path}. Proceeding without intro mix.")
-                # current_music_path remains unchanged (either original or from a previous step)
-
-        # Handle Outro
-        # This uses current_music_path, which might be the original music or the result of the intro mix.
-        if outro_voice_path:
-            mixer_logger.info(f"Processing outro overlay for {current_music_path} with voice {outro_voice_path}")
-            outro_mixed_path = self.overlay_outro(
-                current_music_path, outro_voice_path, 
-                outro_duration_ms, music_fade_len_ms, 
-                voice_gain_db, music_reduction_db
-            )
-            if outro_mixed_path:
-                current_music_path = outro_mixed_path # Update to the new mixed file path
-                mixer_logger.info(f"Outro overlay successful. Final mixed path: {current_music_path}")
-            else:
-                mixer_logger.error(f"Outro overlay failed for {current_music_path} using voice {outro_voice_path}. Proceeding without outro mix.")
-                # current_music_path remains unchanged (it could be original or result of intro mix)
-
-        # Finalization
-        if current_music_path != music_path:
-            # This means at least one overlay operation was successful and created a new file.
-            mixer_logger.info(f"DJ Mix processing complete. Final audio at: {current_music_path}")
-            return current_music_path
+        # Convert volume reduction factor to decibels
+        intro_music_volume_db = 20 * math.log10(intro_music_volume_reduction) if intro_music_volume_reduction > 0 else -60
+        
+        # Create the intro section with reduced music volume
+        intro_music_section = music[:intro_duration_ms] + intro_music_volume_db
+        
+        # Mix intro voice with reduced volume music
+        intro_mixed = intro_music_section.overlay(intro_voice)
+        
+        # Create smooth transition section
+        transition_start = intro_duration_ms
+        transition_end = intro_duration_ms + music_fade_in_duration_ms
+        
+        if transition_end <= len(music):
+            # Extract transition section
+            transition_section = music[transition_start:transition_end]
+            
+            # Apply gradual volume increase from intro_music_volume to 1.0
+            fade_in_section = AudioSegment.silent(duration=0)
+            step_duration = 100  # 100ms steps for smooth transition
+            steps = music_fade_in_duration_ms // step_duration
+            
+            for i in range(steps):
+                start_time = i * step_duration
+                end_time = min((i + 1) * step_duration, music_fade_in_duration_ms)
+                
+                # Calculate volume for this step (linear interpolation in dB space)
+                progress = i / steps
+                current_volume_factor = intro_music_volume_reduction + (1.0 - intro_music_volume_reduction) * progress
+                current_volume_db = 20 * math.log10(current_volume_factor) if current_volume_factor > 0 else -60
+                
+                step_audio = transition_section[start_time:end_time] + current_volume_db
+                fade_in_section += step_audio
+            
+            # Remaining music at full volume
+            remaining_music = music[transition_end:]
+            
+            # Combine all sections
+            final_mix = intro_mixed + fade_in_section + remaining_music
         else:
-            # This means no overlay operation was successful in creating a new file,
-            # or no voiceover paths were provided.
-            mixer_logger.info(f"No voiceovers successfully processed or no voice paths provided. Returning original music path: {music_path}")
-            # Optional: If consistent output in mixed_audio_dir is desired even for no-ops,
-            # we could copy the original file here.
-            # For now, just return the original path as no new file was created by this method.
-            return music_path
-
-if __name__ == '__main__':
-    # Example of how to initialize AudioMixer
-    # This also helps to confirm that pydub is installed and discoverable.
-    try:
-        mixer = AudioMixer()
-        mixer_logger.info("AudioMixer instance created successfully for testing.")
-        # Test if pydub/ffmpeg is working by trying to load a dummy silent segment
-        # This requires ffmpeg to be installed on the system.
+            # If song is shorter than intro + transition, just use what we have
+            final_mix = intro_mixed + music[intro_duration_ms:]
+        
+        # Export mixed audio (consistent with other methods)
+        output_format = music_path.suffix.lstrip('.') or 'mp3'  # Use original format or default to MP3
+        output_filename = f"{music_path.stem}_dj_mixed_{uuid.uuid4().hex[:8]}.{output_format}"
+        output_path = self.mixed_audio_dir / output_filename
+        
         try:
-            # Create a short silent segment
-            silence = AudioSegment.silent(duration=100) # 100 ms of silence
-            mixer_logger.info("pydub AudioSegment.silent() test successful.")
+            final_mix.export(output_path, format=output_format)
+            mixer_logger.info(f"Successfully exported DJ mixed audio to: {output_path}")
+            return output_path
         except Exception as e:
-            mixer_logger.error(f"pydub AudioSegment.silent() test failed. This might indicate an issue with pydub or its dependencies (like ffmpeg). Error: {e}")
-            mixer_logger.warning("Please ensure ffmpeg is installed and accessible in your system's PATH.")
-            mixer_logger.warning("On Debian/Ubuntu: sudo apt-get install ffmpeg")
-            mixer_logger.warning("On macOS (using Homebrew): brew install ffmpeg")
-
-
-    except ImportError as e:
-        mixer_logger.error(f"Failed to import pydub or its dependencies: {e}")
-        mixer_logger.error("Please ensure pydub is installed: pip install pydub")
-    except Exception as e:
-        mixer_logger.error(f"An unexpected error occurred during AudioMixer initialization for testing: {e}")
+            mixer_logger.error(f"Failed to export mixed audio to {output_path}: {e}")
+            return None

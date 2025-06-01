@@ -38,6 +38,8 @@ data/raw/*
 data/tts/*
 data/mixed/*
 data/video/*
+data/scripts/*
+data/lyrics/*
 
 # Logs
 *.log

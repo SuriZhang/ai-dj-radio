@@ -33,7 +33,7 @@ class ScriptGenerator:
     """
     
     def __init__(self):
-        self.openai_client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
+        # self.openai_client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
         self.prompt_template = self._load_prompt_template()
         self.max_retries = int(settings.MAX_RETRIES)
         self.temperature = float(settings.DEFAULT_TEMPERATURE)
@@ -93,7 +93,7 @@ class ScriptGenerator:
             else:
                 is_chinese_lyrics = False
                 
-            language = 'zh' if (is_chinese_artist or is_chinese_lyrics) else 'en'
+            language = 'zh'
             script_logger.info(f"Detected language: {language} for artist: {artist}")
             return language
             
@@ -105,7 +105,7 @@ class ScriptGenerator:
     def _calculate_max_tokens(self, intro_duration: float) -> int:
         """
         Calculate maximum tokens based on intro duration.
-        Assuming average speaking rate of 150 words per minute.
+        For Chinese text, we need more tokens as each character is roughly 1 token.
         
         Args:
             intro_duration (float): Duration in seconds
@@ -113,13 +113,19 @@ class ScriptGenerator:
         Returns:
             int: Maximum tokens for generation
         """
-        words_per_second = 2.5  # 150 words per minute
-        max_words = int(intro_duration * words_per_second)
-        max_tokens = max_words * 1.5  # Approximate tokens per word
-        script_logger.debug(f"Calculated max tokens: {max_tokens} for duration: {intro_duration}s")
+        # For Chinese: roughly 3-4 characters per second for comfortable speech
+        chars_per_second = 3.5
+        max_chars = int(intro_duration * chars_per_second)
+        # For Chinese, roughly 1 token per character, add buffer
+        max_tokens = int(max_chars * 1.5)
+        
+        # Ensure minimum token count for meaningful content
+        max_tokens = max(max_tokens, 100)
+        
+        script_logger.debug(f"Calculated max tokens: {max_tokens} for duration: {intro_duration}s (Chinese)")
         return max_tokens
-
-    def _generate_with_openai(self, prompt: str, max_tokens: int) -> Optional[str]:
+    
+    def _generate_with_openai(self, prompt: str, intro_duration: float) -> Optional[str]:
         """
         Generate script using OpenAI API.
         
@@ -153,7 +159,7 @@ class ScriptGenerator:
             script_logger.error(error_msg)
             raise ModelError(error_msg)
 
-    def _generate_with_deepseek(self, prompt: str, max_tokens: int) -> Optional[str]:
+    def _generate_with_deepseek(self, prompt: str, intro_duration: float) -> Optional[str]:
         """
         Generate script using DeepSeek API.
         
@@ -174,15 +180,17 @@ class ScriptGenerator:
                 "Content-Type": "application/json"
             }
             
+            # Calculate target character count for the duration
+            target_chars = int(intro_duration * 2.2)  # 2.2 chars per second
+            
             data = {
                 "model": settings.DEEPSEEK_MODEL,
                 "messages": [
-                    {"role": "system", "content": "你是一位专业的电台DJ。"},
-                    {"role": "user", "content": prompt}
+                    {"role": "system", "content": "你是一位专业的中文电台DJ。请生成纯文字的DJ介绍词，不要包含任何音效提示、音乐指示或括号标记（如【音乐淡入】、【开场音乐】等）。只需要DJ说话的内容。风格要自然、亲切、专业。"},
+                    {"role": "user", "content": f"请为这首歌生成一段中文DJ介绍词，只要DJ说的话，不要任何音效或音乐提示：\n\n{prompt}\n\n要求：\n1. 只包含DJ说话的内容\n2. 不要包含【】括号内的音效提示\n3. 语言生动有趣，介绍歌曲和艺人\n4. 内容完整连贯\n4. 总字符数不超过{target_chars}个字符"}
                 ],
                 "temperature": self.temperature,
-                "max_tokens": max_tokens,
-                "stop": ["[END]", "First lyrics:"]
+                "stop": ["[END]", "歌词开始:", "First lyrics:"]
             }
             
             response = requests.post(
@@ -195,7 +203,12 @@ class ScriptGenerator:
             if response.status_code == 200:
                 result = response.json()
                 script = result["choices"][0]["message"]["content"].strip()
-                script_logger.info("Successfully generated script with DeepSeek")
+                
+                # Check if response seems complete
+                if len(script) < 50:  # Very short response might be incomplete
+                    script_logger.warning("Generated script seems too short, might be incomplete")
+                
+                script_logger.info(f"Successfully generated script with DeepSeek ({len(script)} characters)")
                 return script
             else:
                 error_msg = f"DeepSeek API error: {response.status_code} - {response.text}"
@@ -272,6 +285,7 @@ class ScriptGenerator:
             language = self._detect_language(metadata)
             
             # Calculate max tokens based on intro duration
+            intro_duration = metadata.get("intro_duration", 10)
             max_tokens = self._calculate_max_tokens(metadata.get("intro_duration", 10))
             
             # Format prompt with style
@@ -284,7 +298,7 @@ class ScriptGenerator:
             if language == 'en':
                 for attempt in range(self.max_retries):
                     try:
-                        script = self._generate_with_openai(prompt, max_tokens)
+                        script = self._generate_with_openai(prompt, intro_duration)
                         if script:
                             model_used = "openai"
                             break
@@ -295,7 +309,7 @@ class ScriptGenerator:
             else:
                 for attempt in range(self.max_retries):
                     try:
-                        script = self._generate_with_deepseek(prompt, max_tokens)
+                        script = self._generate_with_deepseek(prompt, intro_duration)
                         if script:
                             model_used = "deepseek"
                             break
@@ -317,10 +331,66 @@ class ScriptGenerator:
                 script_logger.error(error_msg)
                 raise ScriptGenerationError(error_msg)
             
+            # Save the script to file
+            self._save_script_to_file(script, metadata, language, model_used)
+            
             script_logger.info(f"Successfully generated script using {model_used}")
             return script, language, model_used
             
         except Exception as e:
             error_msg = f"Error generating script: {e}"
             script_logger.error(error_msg)
-            raise ScriptGenerationError(error_msg) 
+            raise ScriptGenerationError(error_msg)
+
+    def _save_script_to_file(self, script: str, metadata: Dict, language: str, model_used: str) -> None:
+        """
+        Save the generated script to a file in the /data/scripts directory.
+        
+        Args:
+            script (str): The generated script content
+            metadata (Dict): Song metadata
+            language (str): Language code
+            model_used (str): Model used for generation
+        """
+        try:
+            # Create scripts directory if it doesn't exist
+            scripts_dir = Path(settings.BASE_DIR) / "data" / "scripts"
+            scripts_dir.mkdir(parents=True, exist_ok=True)
+            
+            # Create filename with timestamp and song info
+            from datetime import datetime
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            title = metadata.get("title", "unknown").replace(" ", "_")
+            artist = metadata.get("artist", "unknown").replace(" ", "_")
+            
+            # Remove special characters for filename
+            import re
+            title = re.sub(r'[^\w\-_]', '', title)
+            artist = re.sub(r'[^\w\-_]', '', artist)
+            
+            filename = f"{timestamp}_{artist}_{title}_{language}_{model_used}.txt"
+            filepath = scripts_dir / filename
+            
+            # Prepare content with metadata header
+            content = f"""DJ Script Generated by AI DJ Radio
+========================================
+Title: {metadata.get('title', 'N/A')}
+Artist: {metadata.get('artist', 'N/A')}
+Language: {language}
+Model Used: {model_used}
+Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+Intro Duration: {metadata.get('intro_duration', 'N/A')}s
+========================================
+
+{script}
+"""
+            
+            # Write file with UTF-8 encoding
+            with open(filepath, 'w', encoding='utf-8') as f:
+                f.write(content)
+            
+            script_logger.info(f"Script saved to: {filepath}")
+            
+        except Exception as e:
+            script_logger.warning(f"Failed to save script to file: {e}")
+            # Don't raise exception here as script generation was successful

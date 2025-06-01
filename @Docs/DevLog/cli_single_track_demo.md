@@ -24,7 +24,7 @@ The script orchestrates the following sequence of operations:
 2.  **Logger Setup**: Initializes a script-specific logger, with verbosity controlled by the `--verbose` flag.
 3.  **Output Directory Creation**: Creates the specified output directory if it doesn't exist.
 4.  **Core Component Initialization**: Initializes instances of `YouTubeDownloader`, `ScriptGenerator`, `TTSGenerator`, `AudioMixer`, and placeholder classes for `SpotifyMetadataFetcher` and `LyricsFetcher`.
-5.  **Audio Download**: Downloads the song audio using `YouTubeDownloader` based on the title and artist.
+5.  **Audio Download**: Downloads the song audio using `YouTubeDownloader` based on the title and artist.`
 6.  **Metadata Fetching**:
     - Collects basic metadata (title, artist).
     - Uses placeholder metadata for genres, moods, tempo, and lyrics, as full integration of Spotify/Lyrics fetchers was not assumed for this specific script's core task (though core components might exist separately).
