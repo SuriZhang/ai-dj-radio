@@ -268,36 +268,82 @@ class AudioMixer:
             return None
 
     def mix_song_with_dj(self, music_path, intro_voice_path, outro_voice_path=None, 
-                 intro_duration_ms=10000, music_fade_in_duration_ms=3000, 
-                 intro_music_volume_reduction=0.3, music_start_delay_ms=0):
+             intro_duration_ms=10000, music_fade_in_duration_ms=3000, 
+             intro_music_volume_reduction=0.3, music_start_delay_ms=0,
+             target_voice_db=-14.0, min_voice_music_diff_db=6.0):
         """
-        Mix song with DJ voice, applying smooth volume transitions
+        Mix song with DJ voice, applying smooth volume transitions and automatic volume balancing
         
         Args:
             music_fade_in_duration_ms: Duration for gradual music volume increase after intro
             intro_music_volume_reduction: Volume reduction factor during intro (0.0-1.0)
             music_start_delay_ms: Delay before music starts (for short intros)
+            target_voice_db: Target RMS level for DJ voice in dB (default: -14.0)
+            min_voice_music_diff_db: Minimum difference between voice and music levels in dB (default: 6.0)
         """
         from pydub import AudioSegment
         import math
+        
+        def get_rms_db(audio_segment):
+            """Calculate RMS (Root Mean Square) level in dB"""
+            if len(audio_segment) == 0:
+                return -60.0
+            rms = audio_segment.rms
+            if rms == 0:
+                return -60.0
+            return 20 * math.log10(rms / 32767.0)  # Normalize to 16-bit range
+        
+        def normalize_audio_to_target(audio_segment, target_db):
+            """Normalize audio to target RMS level"""
+            current_rms_db = get_rms_db(audio_segment)
+            if current_rms_db == -60.0:  # Silent audio
+                return audio_segment
+            
+            gain_needed = target_db - current_rms_db
+            mixer_logger.info(f"Current RMS: {current_rms_db:.1f}dB, Target: {target_db:.1f}dB, Gain needed: {gain_needed:.1f}dB")
+            return audio_segment + gain_needed
         
         # Load audio files
         music = AudioSegment.from_file(music_path)
         intro_voice = AudioSegment.from_file(intro_voice_path)
         mixer_logger.info(f"Mixing song with DJ voice. Music: {music_path}, Intro voice: {intro_voice_path}")
         
+        # Analyze audio levels
+        music_rms_db = get_rms_db(music[:intro_duration_ms])
+        voice_rms_db = get_rms_db(intro_voice)
+        
+        mixer_logger.info(f"Original levels - Music RMS: {music_rms_db:.1f}dB, Voice RMS: {voice_rms_db:.1f}dB")
+        
+        # Normalize DJ voice to target level
+        intro_voice_normalized = normalize_audio_to_target(intro_voice, target_voice_db)
+        voice_rms_after_norm = get_rms_db(intro_voice_normalized)
+        
+        # Calculate appropriate music volume reduction
+        # Ensure voice is at least min_voice_music_diff_db louder than background music
+        target_music_db = voice_rms_after_norm - min_voice_music_diff_db
+        current_music_rms = get_rms_db(music[:intro_duration_ms])
+        
+        if current_music_rms > target_music_db:
+            music_reduction_db = current_music_rms - target_music_db
+            intro_music_volume_reduction_calculated = 10 ** (-music_reduction_db / 20)
+            mixer_logger.info(f"Auto-calculated music volume reduction: {music_reduction_db:.1f}dB (factor: {intro_music_volume_reduction_calculated:.2f})")
+        else:
+            intro_music_volume_reduction_calculated = intro_music_volume_reduction
+            music_reduction_db = 20 * math.log10(intro_music_volume_reduction_calculated) if intro_music_volume_reduction_calculated > 0 else -60
+            mixer_logger.info(f"Using provided music volume reduction: {music_reduction_db:.1f}dB")
+        
         # Convert volume reduction factor to decibels
-        intro_music_volume_db = 20 * math.log10(intro_music_volume_reduction) if intro_music_volume_reduction > 0 else -60
+        intro_music_volume_db = 20 * math.log10(intro_music_volume_reduction_calculated) if intro_music_volume_reduction_calculated > 0 else -60
         
         if music_start_delay_ms > 0:
             # Handle case where DJ talks before music starts
             mixer_logger.info(f"Music will start {music_start_delay_ms}ms after DJ begins")
             
             # Part 1: DJ voice only (no background music)
-            voice_only_section = intro_voice[:music_start_delay_ms]
+            voice_only_section = intro_voice_normalized[:music_start_delay_ms]
             
             # Part 2: DJ voice with background music
-            remaining_voice = intro_voice[music_start_delay_ms:]
+            remaining_voice = intro_voice_normalized[music_start_delay_ms:]
             music_under_voice_duration = len(remaining_voice)
             
             if music_under_voice_duration > 0:
@@ -315,7 +361,7 @@ class AudioMixer:
         else:
             # Original logic: music starts immediately with DJ voice
             intro_music_section = music[:intro_duration_ms] + intro_music_volume_db
-            intro_mixed = intro_music_section.overlay(intro_voice)
+            intro_mixed = intro_music_section.overlay(intro_voice_normalized)
             remaining_music_start_time = intro_duration_ms
         
         # Create smooth transition section for remaining music
@@ -337,7 +383,7 @@ class AudioMixer:
                 
                 # Calculate volume for this step
                 progress = i / steps
-                current_volume_factor = intro_music_volume_reduction + (1.0 - intro_music_volume_reduction) * progress
+                current_volume_factor = intro_music_volume_reduction_calculated + (1.0 - intro_music_volume_reduction_calculated) * progress
                 current_volume_db = 20 * math.log10(current_volume_factor) if current_volume_factor > 0 else -60
                 
                 step_audio = transition_section[start_time:end_time] + current_volume_db
@@ -351,6 +397,10 @@ class AudioMixer:
         else:
             # If song is shorter than intro + transition, just use what we have
             final_mix = intro_mixed + music[remaining_music_start_time:]
+        
+        # Final level check and logging
+        final_mix_rms = get_rms_db(final_mix[:len(intro_mixed)])
+        mixer_logger.info(f"Final mix intro section RMS: {final_mix_rms:.1f}dB")
         
         # Export mixed audio
         output_format = music_path.suffix.lstrip('.') or 'mp3'
