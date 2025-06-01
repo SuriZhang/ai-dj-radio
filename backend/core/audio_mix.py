@@ -60,7 +60,7 @@ class AudioMixer:
             return None
 
     def mix_song_with_dj(self, music_path, intro_voice_path, outro_voice_path=None, 
-             intro_duration_ms=10000, music_fade_in_duration_ms=3000,  music_start_delay_ms=0, intro_music_volume_reduction=0.2,
+             intro_duration_ms=10000, music_fade_in_duration_ms=1000,  music_start_delay_ms=0, intro_music_volume_reduction=0.2,
              target_music_lufs=-34.5):
         """
         Mix song with DJ voice, applying smooth volume transitions and automatic volume balancing
@@ -153,17 +153,20 @@ class AudioMixer:
             remaining_music_start_time = intro_duration_ms
         
         # Create smooth transition section for remaining music
-        transition_start = remaining_music_start_time
+        # Start fade-in 2 seconds before DJ voice ends for smoother transition
+        fade_in_start_offset_ms = 2000  # 2 seconds before DJ voice ends
+        transition_start = max(0, remaining_music_start_time - fade_in_start_offset_ms)
         transition_end = remaining_music_start_time + music_fade_in_duration_ms
         
         if transition_end <= len(music):
-            # Extract transition section
+            # Extract transition section (including the overlap with DJ voice)
             transition_section = music[transition_start:transition_end]
             
             # Apply gradual volume increase
             fade_in_section = AudioSegment.silent(duration=0)
             step_duration = 100  # 100ms steps for smooth transition
-            steps = music_fade_in_duration_ms // step_duration
+            total_fade_duration = transition_end - transition_start
+            steps = total_fade_duration // step_duration
             
             # Get the dB level of the gained music for smooth transition
             try:
@@ -173,20 +176,35 @@ class AudioMixer:
             
             for i in range(steps):
                 start_time = i * step_duration
-                end_time = min((i + 1) * step_duration, music_fade_in_duration_ms)
+                end_time = min((i + 1) * step_duration, total_fade_duration)
                 
-                # Calculate volume for this step (fade from gained level to full volume)
+                # Calculate volume for this step
+                # Start from gained level and gradually increase to full volume
                 progress = i / steps
                 current_volume_db = gained_music_db + (0 - gained_music_db) * progress
                 
                 step_audio = transition_section[start_time:end_time] + current_volume_db
                 fade_in_section += step_audio
             
-            # Remaining music at full volume
-            remaining_music = music[transition_end:]
-            
-            # Combine all sections
-            final_mix = intro_mixed + fade_in_section + remaining_music
+            # Handle the overlapping part with DJ voice
+            if transition_start < remaining_music_start_time:
+                # Split fade-in section: overlap part and post-DJ part
+                overlap_duration = remaining_music_start_time - transition_start
+                overlap_section = fade_in_section[:overlap_duration]
+                post_dj_section = fade_in_section[overlap_duration:]
+                
+                # Overlay the overlap section with the intro_mixed
+                intro_mixed_extended = intro_mixed.overlay(overlap_section, position=len(intro_mixed) - overlap_duration)
+                
+                # Remaining music at full volume
+                remaining_music = music[transition_end:]
+                
+                # Combine all sections
+                final_mix = intro_mixed_extended + post_dj_section + remaining_music
+            else:
+                # No overlap case (shouldn't happen with 2s offset, but keeping for safety)
+                remaining_music = music[transition_end:]
+                final_mix = intro_mixed + fade_in_section + remaining_music
         else:
             # If song is shorter than intro + transition, just use what we have
             final_mix = intro_mixed + music[remaining_music_start_time:]

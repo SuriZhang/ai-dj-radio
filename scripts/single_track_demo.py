@@ -195,7 +195,7 @@ def main():
     if song_metadata.get("synced_lyrics"):
         script_logger.info("Fetched synced lyrics successfully.")
     
-    script_logger.debug(f"Song metadata for script generation: {json.dumps(song_metadata, indent=2, default=str, ensure_ascii=False)}")
+    script_logger.info(f"Song metadata for script generation: {json.dumps(song_metadata, indent=2, default=str, ensure_ascii=False)}")
 
     # E. Step 4: Generate DJ Script
     script_logger.info("Step 4: Generating DJ script...")
@@ -211,7 +211,7 @@ def main():
     
     # Add pauses between words using <#x#>
     dj_script_text = dj_script_text.replace("。", "<#0.5#>") 
-    script_logger.debug(f"DJ script text after adding pauses: {dj_script_text}")
+    script_logger.info(f"DJ script text after adding pauses: {dj_script_text}")
     tts_result = tts_generator.generate_tts(dj_script_text, script_lang, voice_id=voice_id)
     
     if not tts_result:
