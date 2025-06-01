@@ -7,6 +7,7 @@ import os
 import time
 from backend.config import settings
 from backend.core.logger import mixer_logger # Import the new logger
+import datetime
 
 class AudioMixer:
     def __init__(self):
@@ -287,22 +288,38 @@ class AudioMixer:
         import math
         
         def get_rms_db(audio_segment):
-            """Calculate RMS (Root Mean Square) level in dB"""
+            """Calculate RMS (Root Mean Square) level in dB, filtered to human voice frequency range"""
             if len(audio_segment) == 0:
                 return -60.0
-            rms = audio_segment.rms
-            if rms == 0:
-                return -60.0
-            return 20 * math.log10(rms / 32767.0)  # Normalize to 16-bit range
-        
+            
+            # Filter to human voice frequency range (300Hz - 3400Hz)
+            # This provides more accurate voice level measurement
+            try:
+                # Apply high-pass filter at 300Hz to remove low-frequency noise
+                voice_filtered = audio_segment.high_pass_filter(300)
+                # Apply low-pass filter at 3400Hz to focus on speech fundamentals
+                voice_filtered = voice_filtered.low_pass_filter(3400)
+                
+                rms = voice_filtered.rms
+                if rms == 0:
+                    return -60.0
+                return 20 * math.log10(rms / 32767.0)  # Normalize to 16-bit range
+            except Exception as e:
+                # Fallback to unfiltered RMS if filtering fails
+                mixer_logger.warning(f"Voice frequency filtering failed, using unfiltered RMS: {e}")
+                rms = audio_segment.rms
+                if rms == 0:
+                    return -60.0
+                return 20 * math.log10(rms / 32767.0)
+
         def normalize_audio_to_target(audio_segment, target_db):
-            """Normalize audio to target RMS level"""
+            """Normalize audio to target RMS level based on voice frequency content"""
             current_rms_db = get_rms_db(audio_segment)
             if current_rms_db == -60.0:  # Silent audio
                 return audio_segment
             
             gain_needed = target_db - current_rms_db
-            mixer_logger.info(f"Current RMS: {current_rms_db:.1f}dB, Target: {target_db:.1f}dB, Gain needed: {gain_needed:.1f}dB")
+            mixer_logger.info(f"Voice-filtered RMS: {current_rms_db:.1f}dB, Target: {target_db:.1f}dB, Gain needed: {gain_needed:.1f}dB")
             return audio_segment + gain_needed
         
         # Load audio files
@@ -406,7 +423,7 @@ class AudioMixer:
         
         # Export mixed audio
         output_format = music_path.suffix.lstrip('.') or 'mp3'
-        output_filename = f"{music_path.stem}_dj_mixed_{uuid.uuid4().hex[:8]}.{output_format}"
+        output_filename = f"{music_path.stem}_dj_mixed_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}.{output_format}"
         output_path = self.mixed_audio_dir / output_filename
         
         try:

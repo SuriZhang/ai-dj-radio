@@ -6,6 +6,7 @@ from typing import Optional
 import os
 import time
 from backend.core.logger import tts_logger 
+import datetime
 
 
 class TTSGenerator:
@@ -94,7 +95,7 @@ class TTSGenerator:
                         
                         audio_dir = Path(settings.TTS_AUDIO_DIR)
                         audio_dir.mkdir(parents=True, exist_ok=True) # Ensure directory exists
-                        filename = f"minimax_{uuid.uuid4().hex[:10]}.mp3"
+                        filename = f"minimax_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:10]}.mp3"
                         filepath = audio_dir / filename
                         
                         try:
@@ -183,7 +184,7 @@ class TTSGenerator:
             if response.status_code == 200:
                 audio_dir = Path(settings.TTS_AUDIO_DIR)
                 audio_dir.mkdir(parents=True, exist_ok=True) # Ensure directory exists
-                filename = f"elevenlabs_{uuid.uuid4().hex[:10]}.mp3"
+                filename = f"elevenlabs_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:10]}.mp3"
                 filepath = audio_dir / filename
                 try:
                     with open(filepath, 'wb') as f:

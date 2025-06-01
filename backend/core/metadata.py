@@ -323,7 +323,8 @@ class LyricsFetcher:
                     # Skip empty lines, metadata, or instrumental sections
                     if (text_after_timestamp and 
                         not text_after_timestamp.startswith('[') and
-                        text_after_timestamp.lower() not in ['', 'instrumental', '♪', '♫']):
+                        text_after_timestamp.lower() not in ['', 'instrumental', '♪', '♫'] and
+                        not self._is_metadata_line(text_after_timestamp)):
                         
                         # Convert timestamp to seconds
                         for match in matches:
@@ -333,7 +334,7 @@ class LyricsFetcher:
                             
                             total_seconds = minutes * 60 + seconds + centiseconds / 100
                             vocal_times.append(total_seconds)
-            
+        
             if vocal_times:
                 # Sort times and return first and last
                 vocal_times.sort()
@@ -344,6 +345,57 @@ class LyricsFetcher:
         except Exception as e:
             print(f"Error parsing LRC timing: {e}")
             return None, None
+
+    def _is_metadata_line(self, text: str) -> bool:
+        """
+        Check if a line contains metadata rather than actual lyrics.
+        
+        Args:
+            text (str): The text content after timestamp
+            
+        Returns:
+            bool: True if this is metadata, False if it's likely actual lyrics
+        """
+        # Common metadata patterns in LRC files
+        metadata_patterns = [
+            r'作词\s*[:：]\s*',      # Lyricist
+            r'作曲\s*[:：]\s*',      # Composer  
+            r'编曲\s*[:：]\s*',      # Arranger
+            r'Lyrics\s+By\s*[–-]\s*',
+            r'Composed\s+By\s*[–-]\s*',
+            r'Arranged\s+By\s*[–-]\s*',
+            r'Producer\s*[–-]\s*',
+            r'Mixed\s+By\s*[–-]\s*',
+            r'Mastered\s+By\s*[–-]\s*',
+            r'Recorded\s+By\s*[–-]\s*',
+            r'Backing\s+Vocals\s*[–-]\s*',
+            r'Guitar\s*[–-]\s*',
+            r'Art\s+Direction\s*[–-]\s*',
+            r'Creative\s+Director\s*[–-]\s*',
+            r'Directed\s+By\s*[–-]\s*',
+            r'Graphics.*Design\s*[–-]\s*',
+            r'Management\s*[–-]\s*',
+            r'Photography\s+By\s*[–-]\s*',
+            r'Presenter\s*[–-]\s*',
+            r'Production\s+Manager\s*[–-]\s*',
+            r'Phonographic\s+Copyright\s*[–-]\s*',
+            r'Copyright\s*\([^)]*\)\s*[–-]\s*',
+            r'Distributed\s+By\s*[–-]\s*',
+        ]
+        
+        # Check if the text matches any metadata pattern
+        for pattern in metadata_patterns:
+            if re.search(pattern, text, re.IGNORECASE):
+                return True
+        
+        # Additional checks for common metadata indicators
+        if (text.lower().startswith(('作词', '作曲', '编曲', 'lyrics by', 'composed by', 'arranged by')) or
+            '–' in text or '- ' in text or
+            any(keyword in text.lower() for keyword in ['producer', 'mixed by', 'mastered by', 'recorded by', 
+                                                        'copyright', 'phonographic', 'distributed by'])):
+            return True
+        
+        return False
 
     def calculate_intro_outro_length(self, lrc_content: str, song_duration: Optional[float] = None) -> Dict[str, Optional[float]]:
         """
