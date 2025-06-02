@@ -41,6 +41,7 @@ data/mixed/*
 data/video/*
 data/scripts/*
 data/lyrics/*
+data/playlists/*
 
 # Logs
 *.log

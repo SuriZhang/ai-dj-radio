@@ -23,6 +23,7 @@ tts_logger = setup_logger("TTS")
 youtube_logger = setup_logger("YouTube")
 script_logger = setup_logger("ScriptGenerator")
 mixer_logger = setup_logger("AudioMixer")
+playlist_logger = setup_logger("PlaylistGenerator")
 
 # Export the loggers
-__all__ = ["tts_logger", "youtube_logger", "script_logger", "mixer_logger", "setup_logger"]
+__all__ = ["tts_logger", "youtube_logger", "script_logger", "mixer_logger", "setup_logger", "playlist_logger"]

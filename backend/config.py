@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     MIXED_AUDIO_DIR: Path = DATA_DIR / "mixed"
     VIDEO_OUTPUT_DIR: Path = DATA_DIR / "video"
     LYRICS_DIR: Path = DATA_DIR / "lyrics"
+    PLAYLIST_DIR: Path = DATA_DIR / "playlists"
+    SCRIPT_DIR: Path = DATA_DIR / "scripts"
 
     class Config:
         env_file = ".env"
