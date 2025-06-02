@@ -28,7 +28,8 @@ class PlaylistGenerator:
         self.model = "deepseek-reasoner"
         
         # Load prompt templates
-        self.system_prompt = self._load_prompt_template("system.txt")
+        self.playlist_gen_system_prompt = self._load_prompt_template("system_playlist.txt")
+        self.script_gen_system_prompt = self._load_prompt_template("system_script.txt")
         self.playlist_template = self._load_prompt_template("playlist_gen.txt")
         self.script_template = self._load_prompt_template("script_gen.txt")
         
@@ -39,14 +40,27 @@ class PlaylistGenerator:
         try:
             template_path = Path("prompts") / filename
             with open(template_path, 'r', encoding='utf-8') as f:
-                return f.read().strip()
+                template_content = f.read().strip()
+            
+            # Convert double braces back to single braces for our format variables
+            if filename in ["playlist_gen.txt", "script_gen.txt"]:
+                # Replace our specific format variables from double braces to single braces
+                template_content = template_content.replace("{{theme}}", "{theme}")
+                template_content = template_content.replace("{{num_songs}}", "{num_songs}")
+                template_content = template_content.replace("{{first_song}}", "{first_song}")
+                
+                # For script template, also handle playlist_json
+                if filename == "script_gen.txt":
+                    template_content = template_content.replace("{{playlist_json}}", "{playlist_json}")
+            
+            return template_content
         except FileNotFoundError:
             playlist_logger.error(f"Prompt template not found: {filename}")
             raise
         except Exception as e:
             playlist_logger.error(f"Error loading prompt template {filename}: {e}")
             raise
-    
+        
     def _generate_timestamp(self) -> str:
         """Generate timestamp string in format YYYYMMDD-HHMMSS."""
         return datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -59,7 +73,7 @@ class PlaylistGenerator:
             text = text.replace(char, '_')
         return text.strip()
     
-    def generate_playlist(self, theme: str, num_songs: int) -> Optional[List[Dict]]:
+    def generate_playlist(self, theme: str, num_songs: int, first_song: str) -> Optional[List[Dict]]:
         """
         Generate a playlist based on theme and number of songs.
         
@@ -76,12 +90,13 @@ class PlaylistGenerator:
             # Format the playlist generation prompt
             playlist_prompt = self.playlist_template.format(
                 theme=theme,
-                num_songs=num_songs
+                num_songs=num_songs,
+                first_song=first_song
             )
             
             # Prepare messages for DeepSeek Reasoner
             messages = [
-                {"role": "system", "content": self.system_prompt},
+                {"role": "system", "content": self.playlist_gen_system_prompt},
                 {"role": "user", "content": playlist_prompt}
             ]
             
@@ -90,7 +105,7 @@ class PlaylistGenerator:
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=messages,
-                temperature=0.7  # Lower temperature for more consistent output
+                temperature=1.5 # Higher temperature for more creative responses
             )
             
             # Extract reasoning and content (specific to deepseek-reasoner)
@@ -98,8 +113,8 @@ class PlaylistGenerator:
             content = response.choices[0].message.content
             
             playlist_logger.info("DeepSeek reasoning process completed")
-            playlist_logger.info(f"Reasoning content: {reasoning_content}.")
-            playlist_logger.info(f"Raw response content: {content}")
+            playlist_logger.debug(f"Reasoning content: {reasoning_content}.")
+            playlist_logger.debug(f"Raw response content: {content}")
             
             # Clean up the content if needed
             # Sometimes the API returns content with JSON embedded in text
@@ -175,7 +190,7 @@ class PlaylistGenerator:
             
             # Prepare messages for DeepSeek Reasoner
             messages = [
-                {"role": "system", "content": self.system_prompt},
+                {"role": "system", "content": self.script_gen_system_prompt},
                 {"role": "user", "content": script_prompt}
             ]
             
@@ -191,7 +206,17 @@ class PlaylistGenerator:
             content = response.choices[0].message.content
             
             playlist_logger.info("DeepSeek script generation completed")
-            playlist_logger.debug(f"Reasoning content: {reasoning_content[:200]}...")
+            playlist_logger.debug(f"Reasoning content: {reasoning_content}.")
+            
+            # Clean up the content if needed
+            # Sometimes the API returns content with JSON embedded in text
+            if '```json' in content:
+                # Extract JSON part from markdown code block
+                json_start = content.find('```json') + 7
+                json_end = content.find('```', json_start)
+                if json_end > json_start:
+                    content = content[json_start:json_end].strip()
+                    playlist_logger.debug("Extracted JSON from markdown code block")
             
             # Parse the JSON response
             try:
@@ -201,7 +226,71 @@ class PlaylistGenerator:
             except json.JSONDecodeError as e:
                 playlist_logger.error(f"Failed to parse script JSON: {e}")
                 playlist_logger.error(f"Raw content: {content}")
-                return None
+                
+                # save the raw content to a file for debugging
+                filename = f"raw_script_{self._generate_timestamp()}_{theme}.txt"
+                raw_script_path = settings.SCRIPT_DIR / filename
+                settings.SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
+                with open(raw_script_path, 'w', encoding='utf-8') as f:
+                    f.write(content)
+                playlist_logger.info(f"Raw script content saved for debugging: {raw_script_path}")
+                
+                # Attempt to fix common JSON formatting issues for script
+                try:
+                    # Fix missing "script": keys in transitions
+                    import re
+                    
+                    # Pattern to find transitions missing "script": key
+                    # Look for lines that start with quote but don't have a colon (missing key)
+                    fixed_content = content
+                    
+                    # Find transitions array and fix missing script keys
+                    transitions_match = re.search(r'"transitions":\s*\[(.*?)\]', fixed_content, re.DOTALL)
+                    if transitions_match:
+                        transitions_content = transitions_match.group(1)
+                        
+                        # Split by transition objects
+                        transition_parts = re.split(r'},\s*{', transitions_content)
+                        fixed_transitions = []
+                        
+                        for i, part in enumerate(transition_parts):
+                            # Clean up the part
+                            if i == 0:
+                                part = part.lstrip('{').strip()
+                            if i == len(transition_parts) - 1:
+                                part = part.rstrip('}').strip()
+                            
+                            # Check if this part has a line that looks like content without a key
+                            lines = part.split('\n')
+                            fixed_lines = []
+                            
+                            for line in lines:
+                                stripped = line.strip()
+                                # If line starts with quote but doesn't contain colon, it might be missing "script":
+                                if (stripped.startswith('"') and ':' not in stripped and 
+                                    not stripped.startswith('"from"') and not stripped.startswith('"to"')):
+                                    # Add "script": before the content
+                                    fixed_lines.append(line.replace(stripped, f'"script": {stripped}'))
+                                else:
+                                    fixed_lines.append(line)
+                            
+                            fixed_transitions.append('\n'.join(fixed_lines))
+                        
+                        # Reconstruct the transitions
+                        fixed_transitions_str = '{\n' + '\n    },\n    {\n'.join(fixed_transitions) + '\n    }'
+                        fixed_content = fixed_content.replace(transitions_match.group(0), f'"transitions": [\n    {fixed_transitions_str}\n  ]')
+                    
+                    # Try parsing the fixed content
+                    script_data = json.loads(fixed_content)
+                    playlist_logger.info("Successfully parsed script after fixing JSON format")
+                    return script_data
+                    
+                except json.JSONDecodeError as e2:
+                    playlist_logger.error(f"Failed to parse script JSON after attempted fixes: {e2}")
+                    return None
+                except Exception as fix_error:
+                    playlist_logger.error(f"Error during JSON fix attempt: {fix_error}")
+                    return None
                 
         except Exception as e:
             playlist_logger.error(f"Error generating script: {e}")
@@ -223,7 +312,7 @@ class PlaylistGenerator:
             timestamp = self._generate_timestamp()
         
         sanitized_theme = self._sanitize_filename(theme)
-        filename = f"playlist_{sanitized_theme}_{timestamp}.json"
+        filename = f"playlist_{timestamp}_{sanitized_theme}.json"
         filepath = settings.PLAYLIST_DIR / filename
         
         # Ensure directory exists
@@ -251,7 +340,7 @@ class PlaylistGenerator:
             timestamp = self._generate_timestamp()
         
         sanitized_theme = self._sanitize_filename(theme)
-        filename = f"script_{sanitized_theme}_{timestamp}.json"
+        filename = f"script_{timestamp}_{sanitized_theme}.json"
         filepath = settings.SCRIPT_DIR / filename
         
         # Ensure directory exists
@@ -263,7 +352,7 @@ class PlaylistGenerator:
         playlist_logger.info(f"Script saved to: {filepath}")
         return filepath
     
-    def generate_complete_show(self, theme: str, num_songs: int) -> Tuple[Optional[List[Dict]], Optional[Dict], Optional[str]]:
+    def generate_complete_show(self, theme: str, num_songs: int, first_song: str) -> Tuple[Optional[List[Dict]], Optional[Dict], Optional[str]]:
         """
         Generate complete show with playlist and script.
         
@@ -278,7 +367,7 @@ class PlaylistGenerator:
         timestamp = self._generate_timestamp()
         
         # Step 1: Generate playlist
-        playlist = self.generate_playlist(theme, num_songs)
+        playlist = self.generate_playlist(theme, num_songs, first_song)
         if not playlist:
             playlist_logger.error("Failed to generate playlist, cannot continue with script generation")
             return None, None, None
@@ -289,7 +378,27 @@ class PlaylistGenerator:
         
         if not script:
             playlist_logger.error("Failed to generate script")
+            # Save playlist even if script generation failed
+            try:
+                playlist_file = self.save_playlist(playlist, theme, timestamp)
+                playlist_logger.info(f"Playlist saved despite script generation failure: {playlist_file}")
+            except Exception as e:
+                playlist_logger.error(f"Failed to save playlist: {e}")
             return playlist, None, timestamp
+        
+        # Step 3: Save both playlist and script to files
+        try:
+            # Save playlist
+            playlist_file = self.save_playlist(playlist, theme, timestamp)
+            playlist_logger.info(f"Playlist saved: {playlist_file}")
+            
+            # Save script
+            script_file = self.save_script(script, theme, timestamp)
+            playlist_logger.info(f"Script saved: {script_file}")
+            
+        except Exception as e:
+            playlist_logger.error(f"Error saving files: {e}")
+            # Still return the generated data even if saving failed
         
         return playlist, script, timestamp
 
@@ -299,6 +408,7 @@ def main():
     parser = argparse.ArgumentParser(description="Generate themed playlists and DJ scripts")
     parser.add_argument("theme", type=str, help="Theme for the playlist (e.g., '深夜听歌', '青春回忆')")
     parser.add_argument("num_songs", type=int, help="Number of songs to include in the playlist")
+    parser.add_argument("first_song", type=str, help="first song to include in the playlist")
     parser.add_argument("--custom-output-dir", type=str, 
                        help="Custom directory to save files (overrides default settings)")
     parser.add_argument("--playlist-only", action="store_true", 
@@ -323,7 +433,7 @@ def main():
         
         if args.playlist_only:
             # Generate only playlist
-            playlist = generator.generate_playlist(args.theme, args.num_songs)
+            playlist = generator.generate_playlist(args.theme, args.num_songs, args.first_song)
             if playlist:
                 if args.custom_output_dir:
                     # Save to custom directory with timestamp
@@ -352,7 +462,7 @@ def main():
                 sys.exit(1)
         else:
             # Generate complete show
-            playlist, script, timestamp = generator.generate_complete_show(args.theme, args.num_songs)
+            playlist, script, timestamp = generator.generate_complete_show(args.theme, args.num_songs, args.first_song)
             
             if playlist:
                 if args.custom_output_dir:
@@ -417,7 +527,7 @@ if __name__ == "__main__":
     main()
     
 # # Generate complete show (playlist + script)
-# python backend/core/playlist_gen.py "深夜听歌" 8 --output-dir ./my_shows
+# python -m backend.core.playlist_gen "深夜听歌" 4
 
 # # Generate only playlist
 # python backend/core/playlist_gen.py "青春回忆" 6 --playlist-only

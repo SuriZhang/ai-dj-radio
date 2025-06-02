@@ -5,6 +5,11 @@ import logging # For the script's own logger
 import shutil # For moving the final file
 import sys
 from pydub import AudioSegment
+
+# Add project root to Python path
+project_root = Path(__file__).parent.parent
+sys.path.insert(0, str(project_root))
+
 # Assuming backend is installed or PYTHONPATH is set correctly
 from backend.config import settings
 from backend.core import (
@@ -29,8 +34,8 @@ def main():
     
     parser.add_argument("--intro_duration", type=int, default=10, 
                         help="Desired duration for the DJ intro in seconds (default: 10s).")
-    parser.add_argument("--output_dir", type=str, default="output_demos", 
-                        help="Directory to save final mixed song and intermediate files (default: output_demos).")
+    parser.add_argument("--output_dir", type=str, default="./data/demo", 
+                        help="Directory to save final mixed song and intermediate files (default: ./data/demo).")
     parser.add_argument("--voice_id_elevenlabs", type=str, default="21m00Tcm4TlvDq8ikWAM", 
                         help="Voice ID for ElevenLabs (English TTS).")
     parser.add_argument("--voice_id_minimax", type=str, default="Chinese (Mandarin)_Radio_Host", 
@@ -310,3 +315,13 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+# # Basic usage
+# python scripts/single_track_demo.py "Bohemian Rhapsody" "Queen"
+
+# # With custom options
+# python scripts/single_track_demo.py "Bohemian Rhapsody" "Queen" --intro_duration 12 --output_dir ./my_dj_mixes -v
+
+# # Another example
+# python scripts/single_track_demo.py "Hotel California" "Eagles" --intro_duration 15 --verbose

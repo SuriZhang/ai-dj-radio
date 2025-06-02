@@ -60,8 +60,10 @@ class AudioMixer:
             return None
 
     def mix_song_with_dj(self, music_path, intro_voice_path, outro_voice_path=None, 
-             intro_duration_ms=10000, music_fade_in_duration_ms=1000,  music_start_delay_ms=0, intro_music_volume_reduction=0.2,
-             target_music_lufs=-34.5):
+             intro_duration_ms=10000, music_fade_in_duration_ms=0,  music_start_delay_ms=0, intro_music_volume_reduction=0.2,
+             target_music_intro_lufs=-34.5, 
+             target_remaining_music_lufs=-22.0,
+             fade_in_start_offset_ms = 5000):
         """
         Mix song with DJ voice, applying smooth volume transitions and automatic volume balancing
         
@@ -71,15 +73,6 @@ class AudioMixer:
             music_start_delay_ms: Delay before music starts (for short intros)
             target_music_lufs: Target LUFS level for background music (default: -34.5)
         """
-        def gain_audio(fn, target_lufs=-34.5):
-            y, sr = librosa.load(fn, sr=None)
-            
-            meter = pyln.Meter(sr)
-            lufs = meter.integrated_loudness(y)
-
-            lufs_gain = target_lufs - lufs
-            y_gained = y * (10 ** (lufs_gain / 20))
-            return y_gained, sr
         
         def get_rms_db(audio_segment):
             """Calculate RMS in dB for an AudioSegment"""
@@ -91,7 +84,7 @@ class AudioMixer:
         mixer_logger.info(f"Mixing song with DJ voice. Music: {music_path}, Intro voice: {intro_voice_path}")
         
         # Apply LUFS-based gain to music intro section
-        def apply_lufs_gain_to_music(music_segment, target_lufs):
+        def apply_lufs_gain_to_music(music_segment, target_lufs=-34.5):
             """Apply LUFS-based gain to music segment"""
             try:
                 # Export to temporary file for librosa processing
@@ -99,7 +92,13 @@ class AudioMixer:
                 music_segment.export(temp_music_path, format="wav")
                 
                 # Apply gain using librosa/pyloudnorm
-                gained_audio, sr = gain_audio(str(temp_music_path), target_lufs)
+                y, sr = librosa.load(temp_music_path, sr=None)
+            
+                meter = pyln.Meter(sr)
+                lufs = meter.integrated_loudness(y)
+
+                lufs_gain = target_lufs - lufs
+                gained_audio = y * (10 ** (lufs_gain / 20))
                 
                 # Convert back to AudioSegment
                 temp_gained_path = self.mixed_audio_dir / f"temp_gained_{uuid.uuid4().hex[:8]}.wav"
@@ -133,7 +132,7 @@ class AudioMixer:
             if music_under_voice_duration > 0:
                 intro_music_section = music[:music_under_voice_duration]
                 # Apply LUFS gain to the music section
-                intro_music_gained = apply_lufs_gain_to_music(intro_music_section, target_music_lufs)
+                intro_music_gained = apply_lufs_gain_to_music(intro_music_section, target_music_intro_lufs)
                 voice_with_music = intro_music_gained.overlay(remaining_voice)
             else:
                 voice_with_music = AudioSegment.empty()
@@ -148,31 +147,34 @@ class AudioMixer:
             # Original logic: music starts immediately with DJ voice
             intro_music_section = music[:intro_duration_ms]
             # Apply LUFS gain to the music section
-            intro_music_gained = apply_lufs_gain_to_music(intro_music_section, target_music_lufs)
+            intro_music_gained = apply_lufs_gain_to_music(intro_music_section, target_music_intro_lufs)
             intro_mixed = intro_music_gained.overlay(intro_voice)
             remaining_music_start_time = intro_duration_ms
         
         # Create smooth transition section for remaining music
-        # Start fade-in 2 seconds before DJ voice ends for smoother transition
-        fade_in_start_offset_ms = 2000  # 2 seconds before DJ voice ends
+        # Start fade-in before DJ voice ends for smoother transition
         transition_start = max(0, remaining_music_start_time - fade_in_start_offset_ms)
         transition_end = remaining_music_start_time + music_fade_in_duration_ms
         
         if transition_end <= len(music):
+            # Apply LUFS gain to the entire remaining music segment first
+            remaining_music_full = music[transition_start:]
+            remaining_music_gained = apply_lufs_gain_to_music(remaining_music_full, target_lufs=target_remaining_music_lufs)
+            
             # Extract transition section (including the overlap with DJ voice)
-            transition_section = music[transition_start:transition_end]
+            transition_section = remaining_music_gained[transition_start:transition_end]
             
             # Apply gradual volume increase
             fade_in_section = AudioSegment.silent(duration=0)
             step_duration = 100  # 100ms steps for smooth transition
             total_fade_duration = transition_end - transition_start
-            steps = total_fade_duration // step_duration
+            steps = int(total_fade_duration // step_duration)
             
             # Get the dB level of the gained music for smooth transition
             try:
                 gained_music_db = intro_mixed.dBFS
             except:
-                gained_music_db = target_music_lufs
+                gained_music_db = target_music_intro_lufs
             
             for i in range(steps):
                 start_time = i * step_duration
@@ -197,13 +199,13 @@ class AudioMixer:
                 intro_mixed_extended = intro_mixed.overlay(overlap_section, position=len(intro_mixed) - overlap_duration)
                 
                 # Remaining music at full volume
-                remaining_music = music[transition_end:]
+                remaining_music = remaining_music_gained[transition_end:]
                 
                 # Combine all sections
                 final_mix = intro_mixed_extended + post_dj_section + remaining_music
             else:
                 # No overlap case (shouldn't happen with 2s offset, but keeping for safety)
-                remaining_music = music[transition_end:]
+                remaining_music = remaining_music_gained[transition_end:]
                 final_mix = intro_mixed + fade_in_section + remaining_music
         else:
             # If song is shorter than intro + transition, just use what we have
