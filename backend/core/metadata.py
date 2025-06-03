@@ -39,7 +39,7 @@ class SpotifyMetadataFetcher:
             self.token = None
             return
 
-        print(f"Requesting Spotify access token with Client ID: {settings.SPOTIFY_CLIENT_ID}")
+        # print(f"Requesting Spotify access token with Client ID: {settings.SPOTIFY_CLIENT_ID}")
         
         try:
             response = requests.post(auth_url, data=auth_data, headers=auth_headers)

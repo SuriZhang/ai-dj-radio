@@ -58,6 +58,64 @@ class AudioMixer:
             # Catching a broad exception for any other pydub/ffmpeg related issues
             mixer_logger.error(f"An unexpected error occurred while loading {file_path}: {e}")
             return None
+    
+    def remove_long_silences(
+        audio: AudioSegment, 
+        max_silence_ms: int = 3000,
+        silence_threshold: int = -50
+    ) -> AudioSegment:
+        """
+        Remove silence longer than the specified duration from audio.
+        
+        Args:
+            audio: AudioSegment to process
+            max_silence_ms: Maximum allowed silence duration in milliseconds
+            silence_threshold: Silence threshold in dB (default: -50dB)
+            mixer_logger: mixer_logger instance
+            
+        Returns:
+            AudioSegment with long silences removed
+        """
+        try:
+            from pydub.silence import detect_nonsilent
+            
+            original_duration = len(audio)
+            mixer_logger.info(f"Original audio duration: {original_duration/1000:.2f} seconds")
+            
+            # Detect non-silent chunks
+            nonsilent_chunks = detect_nonsilent(
+                audio,
+                min_silence_len=max_silence_ms,
+                silence_thresh=silence_threshold
+            )
+            
+            if not nonsilent_chunks:
+                mixer_logger.warning("No non-silent chunks detected, returning original audio")
+                return audio
+            
+            # Reconstruct audio without long silences
+            processed_audio = AudioSegment.empty()
+            
+            for i, (start_ms, end_ms) in enumerate(nonsilent_chunks):
+                chunk = audio[start_ms:end_ms]
+                processed_audio += chunk
+                
+                # Add a small gap between chunks (except for the last one)
+                if i < len(nonsilent_chunks) - 1:
+                    processed_audio += AudioSegment.silent(duration=500)  # 0.5 second gap
+            
+            final_duration = len(processed_audio)
+            removed_duration = original_duration - final_duration
+            
+            mixer_logger.info(f"Processed audio duration: {final_duration/1000:.2f} seconds")
+            mixer_logger.info(f"Removed {removed_duration/1000:.2f} seconds of long silence")
+            
+            return processed_audio
+            
+        except Exception as e:
+            mixer_logger.error(f"Error removing long silences: {e}")
+            mixer_logger.info("Returning original audio")
+            return audio
 
     def mix_song_with_dj(self, music_path, intro_voice_path, outro_voice_path=None, 
              intro_duration_ms=10000, music_fade_in_duration_ms=0,  music_start_delay_ms=0, intro_music_volume_reduction=0.2,
@@ -210,6 +268,9 @@ class AudioMixer:
         else:
             # If song is shorter than intro + transition, just use what we have
             final_mix = intro_mixed + music[remaining_music_start_time:]
+            
+        # Remove long silences from the final mix
+        final_mix = self.remove_long_silences(final_mix, max_silence_ms=3000, silence_threshold=-50)
         
         # Final level check and logging
         final_mix_rms = get_rms_db(final_mix[:len(intro_mixed)])
