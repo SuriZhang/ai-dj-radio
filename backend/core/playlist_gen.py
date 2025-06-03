@@ -114,6 +114,19 @@ class PlaylistGenerator:
             
             playlist_logger.info("DeepSeek reasoning process completed")
             playlist_logger.debug(f"Reasoning content: {reasoning_content}.")
+            
+            # Save reasoning content to file for analysis
+            try:
+                sanitized_theme = self._sanitize_filename(theme)
+                timestamp = self._generate_timestamp()
+                reasoning_filename = f"playlist_reasoning_{sanitized_theme}_{timestamp}.txt"
+                reasoning_path = settings.PLAYLIST_DIR / reasoning_filename
+                settings.PLAYLIST_DIR.mkdir(parents=True, exist_ok=True)
+                with open(reasoning_path, 'w', encoding='utf-8') as f:
+                    f.write(reasoning_content)
+                playlist_logger.info(f"Reasoning content saved: {reasoning_path}")
+            except Exception as e:
+                playlist_logger.error(f"Failed to save reasoning content: {e}")
             playlist_logger.debug(f"Raw response content: {content}")
             
             # Clean up the content if needed
@@ -207,6 +220,19 @@ class PlaylistGenerator:
             
             playlist_logger.info("DeepSeek script generation completed")
             playlist_logger.debug(f"Reasoning content: {reasoning_content}.")
+            
+            # Save reasoning content to file for analysis
+            try:
+                sanitized_theme = self._sanitize_filename(theme)
+                timestamp = self._generate_timestamp()
+                reasoning_filename = f"script_reasoning_{sanitized_theme}_{timestamp}.txt"
+                reasoning_path = settings.SCRIPT_DIR / reasoning_filename
+                settings.SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
+                with open(reasoning_path, 'w', encoding='utf-8') as f:
+                    f.write(reasoning_content)
+                playlist_logger.info(f"Reasoning content saved: {reasoning_path}")
+            except Exception as e:
+                playlist_logger.error(f"Failed to save reasoning content: {e}")
             
             # Clean up the content if needed
             # Sometimes the API returns content with JSON embedded in text
@@ -527,7 +553,7 @@ if __name__ == "__main__":
     main()
     
 # # Generate complete show (playlist + script)
-# python -m backend.core.playlist_gen "深夜听歌" 4
+# python -m backend.core.playlist_gen "深夜听歌" 4 "周杰伦-稻香"
 
 # # Generate only playlist
 # python backend/core/playlist_gen.py "青春回忆" 6 --playlist-only

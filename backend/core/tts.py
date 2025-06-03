@@ -60,7 +60,8 @@ class TTSGenerator:
                 "voice_id": voice_id,
                 "speed": 1.0,
                 "vol": 1.0,
-                "pitch": 0
+                "pitch": 0,
+                "emotion": "happy",
             },
             "audio_setting": {
                 "sample_rate": 32000,
