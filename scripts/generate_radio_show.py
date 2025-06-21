@@ -275,6 +275,208 @@ def concatenate_audio_files(
         logger.error(f"Error concatenating audio files: {e}")
         return None
 
+def generate_timestamped_rundown(
+    playlist: List[Dict], 
+    script: Dict, 
+    tts_files: Dict, 
+    processed_songs: List[Path],
+    crossfade_duration_ms: int = 500,
+    logger: Optional[logging.Logger] = None
+) -> Dict:
+    """
+    Generate timestamped rundown for the radio show.
+    
+    Args:
+        playlist: Generated playlist
+        script: Generated script data
+        tts_files: Dictionary of TTS file paths
+        processed_songs: List of processed song file paths
+        crossfade_duration_ms: Crossfade duration between songs
+        logger: Logger instance
+        
+    Returns:
+        Dict containing timestamped show information
+    """
+    if logger is None:
+        logger = logging.getLogger("RadioShowGenerator")
+        
+    logger.info("Generating timestamped rundown...")
+    
+    current_time = 0  # Start at 0:00:00
+    timestamps = []
+    
+    try:
+        # Opening segment
+        if script.get("opening") and tts_files.get("opening"):
+            try:
+                opening_audio = AudioSegment.from_file(tts_files["opening"])
+                opening_duration = len(opening_audio) / 1000.0  # Convert to seconds
+            except Exception as e:
+                logger.warning(f"Could not get opening duration: {e}")
+                # Estimate based on text length (approx 5 chars per second in Chinese)
+                opening_duration = len(script["opening"]) / 5.0
+            
+            timestamps.append({
+                "time": _format_timestamp(current_time),
+                "type": "opening",
+                "content": "Opening / DJ Introduction",
+                "duration": opening_duration,
+                "text_preview": script["opening"][:100] + "..." if len(script["opening"]) > 100 else script["opening"]
+            })
+            current_time += opening_duration
+        
+        # Songs and transitions
+        for i, song in enumerate(playlist):
+            # Add transition before song (except for first song)
+            if i > 0 and i-1 < len(script.get("transitions", [])):
+                transition = script["transitions"][i-1]
+                
+                # Get transition duration from TTS file
+                transition_duration = 30.0  # Default 30 seconds
+                if i-1 < len(tts_files.get("transitions", [])):
+                    try:
+                        transition_audio = AudioSegment.from_file(tts_files["transitions"][i-1])
+                        transition_duration = len(transition_audio) / 1000.0
+                    except Exception as e:
+                        logger.warning(f"Could not get transition {i-1} duration: {e}")
+                        # Estimate based on text length
+                        transition_duration = len(transition["script"]) / 5.0
+                
+                timestamps.append({
+                    "time": _format_timestamp(current_time),
+                    "type": "transition",
+                    "content": f"Transition: {transition['from']} → {transition['to']}",
+                    "duration": transition_duration,
+                    "text_preview": transition["script"][:100] + "..." if len(transition["script"]) > 100 else transition["script"]
+                })
+                current_time += transition_duration
+            
+            # Add song
+            song_duration = _get_song_duration(processed_songs[i] if i < len(processed_songs) else None, logger)
+            
+            timestamps.append({
+                "time": _format_timestamp(current_time),
+                "type": "song",
+                "content": f"{song['artist']} - {song['title']} ({song['year']})",
+                "duration": song_duration,
+                "album": song.get('album', ''),
+                "reason": song.get('reason', '')
+            })
+            current_time += song_duration
+            
+            # Subtract crossfade from next segment (since songs overlap)
+            if i < len(playlist) - 1:  # Not the last song
+                current_time -= crossfade_duration_ms / 1000.0
+        
+        # Ending segment
+        if script.get("ending") and tts_files.get("ending"):
+            try:
+                ending_audio = AudioSegment.from_file(tts_files["ending"])
+                ending_duration = len(ending_audio) / 1000.0
+            except Exception as e:
+                logger.warning(f"Could not get ending duration: {e}")
+                ending_duration = len(script["ending"]) / 5.0
+            
+            # Add small gap before ending (as done in concatenate_audio_files)
+            current_time += 0.5  # 0.5 second gap
+            
+            timestamps.append({
+                "time": _format_timestamp(current_time),
+                "type": "ending",
+                "content": "Ending / DJ Farewell",
+                "duration": ending_duration,
+                "text_preview": script["ending"][:100] + "..." if len(script["ending"]) > 100 else script["ending"]
+            })
+            current_time += ending_duration
+        
+        total_duration = current_time
+        
+        return {
+            "total_duration": total_duration,
+            "total_duration_formatted": _format_timestamp(total_duration),
+            "timestamps": timestamps,
+            "summary": {
+                "total_songs": len(playlist),
+                "total_transitions": len(script.get("transitions", [])),
+                "has_opening": bool(script.get("opening")),
+                "has_ending": bool(script.get("ending")),
+                "crossfade_duration_ms": crossfade_duration_ms
+            }
+        }
+        
+    except Exception as e:
+        logger.error(f"Error generating timestamped rundown: {e}")
+        return {}
+
+def _format_timestamp(seconds: float) -> str:
+    """Format seconds as HH:MM:SS timestamp."""
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    secs = int(seconds % 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+def _get_song_duration(song_path: Optional[Path], logger: logging.Logger) -> float:
+    """Get actual song duration from audio file."""
+    if not song_path or not song_path.exists():
+        logger.warning("Song file not found, using default duration of 3.5 minutes")
+        return 210.0  # Default 3.5 minutes
+    
+    try:
+        audio = AudioSegment.from_file(song_path)
+        duration = len(audio) / 1000.0  # Convert to seconds
+        return duration
+    except Exception as e:
+        logger.warning(f"Could not get duration for {song_path}: {e}")
+        return 210.0  # Default fallback
+
+def print_timestamped_rundown(timestamped_info: Dict):
+    """Print formatted timestamped rundown to console."""
+    if not timestamped_info:
+        print("No timestamped information available")
+        return
+        
+    print("\n" + "="*60)
+    print("📻 RADIO SHOW RUNDOWN 📻")
+    print("="*60)
+    print(f"Total Duration: {timestamped_info['total_duration_formatted']}")
+    print(f"Songs: {timestamped_info['summary']['total_songs']}")
+    print(f"Transitions: {timestamped_info['summary']['total_transitions']}")
+    print(f"Crossfade: {timestamped_info['summary']['crossfade_duration_ms']}ms")
+    print("-"*60)
+    
+    for i, segment in enumerate(timestamped_info['timestamps']):
+        if segment['type'] == 'opening':
+            print(f"{segment['time']} 🎙️  {segment['content']}")
+            print(f"         Duration: {segment['duration']:.1f}s")
+        elif segment['type'] == 'transition':
+            print(f"{segment['time']} 🔄 {segment['content']}")
+            print(f"         Duration: {segment['duration']:.1f}s")
+        elif segment['type'] == 'song':
+            print(f"{segment['time']} 🎵 {segment['content']}")
+            print(f"         Duration: {segment['duration']:.1f}s ({segment['duration']/60:.1f}min)")
+            if segment.get('album'):
+                print(f"         Album: {segment['album']}")
+        elif segment['type'] == 'ending':
+            print(f"{segment['time']} 🎙️  {segment['content']}")
+            print(f"         Duration: {segment['duration']:.1f}s")
+        
+        if i < len(timestamped_info['timestamps']) - 1:
+            print()
+    
+    print("="*60)
+
+def save_timestamped_info(timestamped_info: Dict, output_path: Path, theme: str) -> Path:
+    """Save timestamped information to JSON file."""
+    sanitized_theme = sanitize_for_search(theme)
+    timestamp = time.strftime("%Y%m%d_%H%M%S")
+    filename = f"show_breakdown_{timestamp}_{sanitized_theme}.json"
+    filepath = output_path / filename
+    
+    with open(filepath, 'w', encoding='utf-8') as f:
+        json.dump(timestamped_info, f, ensure_ascii=False, indent=2)
+    
+    return filepath
+
 def main():
     # Set UTF-8 encoding for stdout/stderr
     sys.stdout.reconfigure(encoding='utf-8')
@@ -439,7 +641,26 @@ def main():
         logger.error("No songs were processed successfully")
         return
     
-    # Step 4: Concatenate all audio into final radio show
+    # Step 4: Generate timestamped rundown
+    logger.info("Generating timestamped rundown...")
+    timestamped_info = generate_timestamped_rundown(
+        playlist=playlist,
+        script=script,
+        tts_files=tts_files,
+        processed_songs=processed_songs,
+        crossfade_duration_ms=args.crossfade_duration,
+        logger=logger
+    )
+    
+    # Print rundown to console
+    print_timestamped_rundown(timestamped_info)
+    
+    # Save timestamped info to file
+    if timestamped_info:
+        timestamp_file = save_timestamped_info(timestamped_info, output_path, args.theme)
+        logger.info(f"Timestamped rundown saved to: {timestamp_file}")
+    
+    # Step 5: Concatenate all audio into final radio show
     logger.info("Creating final radio show...")
     
     final_audio = concatenate_audio_files(
@@ -453,7 +674,7 @@ def main():
         logger.error("Failed to create final radio show")
         return
     
-    # Step 5: Export final radio show
+    # Step 6: Export final radio show
     sanitized_theme = sanitize_for_search(args.theme)
     timestamp = time.strftime("%Y%m%d_%H%M%S")
     final_filename = f"radio_show_{sanitized_theme}_{args.num_songs}songs_{timestamp}.mp3"
