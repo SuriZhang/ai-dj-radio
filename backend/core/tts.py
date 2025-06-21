@@ -22,7 +22,7 @@ class TTSGenerator:
             tts_logger.error("MINIMAX_GROUP_ID is not configured in settings. MiniMax TTS will not work.")
             self.minimax_group_id = None # Set to None or a placeholder if it must exist
         
-        self.minimax_base_url = "https://api.minimax.chat/v1"
+        self.minimax_base_url = "https://api.minimaxi.chat/v1"
         tts_logger.info("TTSGenerator initialized")
 
     def generate_minimax_tts(self, text: str, voice_id: str = "Chinese (Mandarin)_Radio_Host") -> Optional[tuple]:
@@ -61,7 +61,6 @@ class TTSGenerator:
                 "speed": 1.0,
                 "vol": 1.0,
                 "pitch": 0,
-                "emotion": "happy",
             },
             "audio_setting": {
                 "sample_rate": 32000,

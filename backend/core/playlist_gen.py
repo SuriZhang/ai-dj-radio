@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Tuple
 from openai import OpenAI
 from backend.config import settings
 from backend.core.logger import playlist_logger
-
+import json_repair
 
 class PlaylistGenerator:
     """
@@ -42,17 +42,6 @@ class PlaylistGenerator:
             with open(template_path, 'r', encoding='utf-8') as f:
                 template_content = f.read().strip()
             
-            # Convert double braces back to single braces for our format variables
-            if filename in ["playlist_gen.txt", "script_gen.txt"]:
-                # Replace our specific format variables from double braces to single braces
-                template_content = template_content.replace("{{theme}}", "{theme}")
-                template_content = template_content.replace("{{num_songs}}", "{num_songs}")
-                template_content = template_content.replace("{{first_song}}", "{first_song}")
-                
-                # For script template, also handle playlist_json
-                if filename == "script_gen.txt":
-                    template_content = template_content.replace("{{playlist_json}}", "{playlist_json}")
-            
             return template_content
         except FileNotFoundError:
             playlist_logger.error(f"Prompt template not found: {filename}")
@@ -73,6 +62,129 @@ class PlaylistGenerator:
             text = text.replace(char, '_')
         return text.strip()
     
+    def _parse_playlist_json(self, content: str, theme: str) -> Optional[List[Dict]]:
+        """
+        Parse and sanitize playlist JSON response with comprehensive error handling.
+        
+        Args:
+            content (str): Raw JSON content from API response
+            theme (str): Theme for debug file naming
+            
+        Returns:
+            Optional[List[Dict]]: Parsed playlist data or None if failed
+        """
+        try:
+            # First attempt - direct parsing
+            playlist_data = json.loads(content)
+            playlist_logger.info(f"Successfully generated playlist with {len(playlist_data)} songs")
+            return playlist_data
+        except json.JSONDecodeError as e:
+            # playlist_logger.error(f"Failed to parse playlist JSON: {e}")
+            # playlist_logger.error(f"Raw content: {content}")
+            
+            # Attempt to fix common JSON formatting issues
+            try:
+                import re
+                
+                # Store original content for debug
+                original_content = content
+                
+                # Clean and sanitize the content
+                content = content.strip()
+                
+                # Remove any leading/trailing text that's not part of JSON
+                # Find the first occurrence of either '[' or '{'
+                json_start = -1
+                for i, char in enumerate(content):
+                    if char in '[{':
+                        json_start = i
+                        break
+                
+                if json_start >= 0:
+                    content = content[json_start:]
+                    playlist_logger.debug(f"Trimmed content from position {json_start}")
+                
+                # Find the last occurrence of either ']' or '}'
+                json_end = -1
+                for i in range(len(content) - 1, -1, -1):
+                    if content[i] in ']}':
+                        json_end = i + 1
+                        break
+                
+                if json_end >= 0:
+                    content = content[:json_end]
+                    playlist_logger.debug(f"Trimmed content to position {json_end}")
+                
+                # Now ensure we have proper array brackets for playlist
+                content = content.strip()
+                
+                # Check if we already have proper array brackets
+                has_opening_bracket = content.startswith('[')
+                has_closing_bracket = content.endswith(']')
+                
+                # Only fix brackets if they're actually missing
+                if content.startswith('{') and not has_opening_bracket:
+                    # Multiple objects starting with { - wrap in array brackets
+                    content = '[' + content
+                    playlist_logger.debug("Added missing opening bracket")
+                    
+                if not has_closing_bracket and not content.endswith(']'):
+                    content = content + ']'
+                    playlist_logger.debug("Added missing closing bracket")
+                
+                # Fix missing commas between objects
+                # Pattern to find object endings followed by object beginnings without comma
+                # This looks for '}' followed by whitespace and '{' without a comma in between
+                comma_pattern = r'}\s*(?=\s*{)'
+                if re.search(comma_pattern, content):
+                    content = re.sub(comma_pattern, '},', content)
+                    playlist_logger.debug("Added missing commas between objects")
+                
+                # Fix common JSON syntax errors
+                # Fix trailing commas before closing brackets/braces
+                content = re.sub(r',(\s*[}\]])', r'\1', content)
+                playlist_logger.debug("Removed trailing commas")
+                
+                # Fix missing quotes around keys (if any unquoted keys exist)
+                # This pattern looks for unquoted keys followed by colon
+                unquoted_key_pattern = r'(\s*)([a-zA-Z_][a-zA-Z0-9_]*)\s*:'
+                content = re.sub(unquoted_key_pattern, r'\1"\2":', content)
+                
+                # Fix single quotes to double quotes (JSON requires double quotes)
+                # Be careful not to replace single quotes inside double-quoted strings
+                content = re.sub(r"'([^']*)'(?=\s*[,}\]])", r'"\1"', content)
+                
+                # Try parsing the fixed content
+                playlist_data = json.loads(content)
+                playlist_logger.info(f"Successfully parsed playlist after fixing JSON format, {len(playlist_data)} songs")
+                return playlist_data
+                
+            except json.JSONDecodeError as e2:
+                playlist_logger.error(f"Failed to parse playlist JSON after attempted fixes: {e2}")
+                playlist_logger.debug(f"Final sanitized content: {content}")
+                
+                # Save the problematic content for manual inspection
+                try:
+                    sanitized_theme = self._sanitize_filename(theme)
+                    timestamp = self._generate_timestamp()
+                    debug_filename = f"debug_playlist_{sanitized_theme}_{timestamp}.txt"
+                    debug_path = settings.PLAYLIST_DIR / debug_filename
+                    settings.PLAYLIST_DIR.mkdir(parents=True, exist_ok=True)
+                    with open(debug_path, 'w', encoding='utf-8') as f:
+                        f.write("=== ORIGINAL CONTENT ===\n")
+                        f.write(original_content)
+                        f.write("\n\n=== PROCESSED CONTENT ===\n")
+                        f.write(content)
+                        f.write(f"\n\n=== ERROR ===\n{str(e2)}")
+                    playlist_logger.info(f"Debug content saved: {debug_path}")
+                except Exception as debug_error:
+                    playlist_logger.error(f"Failed to save debug content: {debug_error}")
+                
+                return None
+            except Exception as fix_error:
+                playlist_logger.error(f"Error during JSON sanitization: {fix_error}")
+                return None
+            
     def generate_playlist(self, theme: str, num_songs: int, first_song: str) -> Optional[List[Dict]]:
         """
         Generate a playlist based on theme and number of songs.
@@ -87,12 +199,10 @@ class PlaylistGenerator:
         try:
             playlist_logger.info(f"Generating playlist for theme: '{theme}' with {num_songs} songs")
             
-            # Format the playlist generation prompt
-            playlist_prompt = self.playlist_template.format(
-                theme=theme,
-                num_songs=num_songs,
-                first_song=first_song
-            )
+            # Use simple string replacement instead of .format() to avoid curly brace conflicts
+            playlist_prompt = self.playlist_template.replace("{_theme_}", theme)
+            playlist_prompt = playlist_prompt.replace("{_num_songs_}", str(num_songs))
+            playlist_prompt = playlist_prompt.replace("{_first_song_}", first_song)
             
             # Prepare messages for DeepSeek Reasoner
             messages = [
@@ -100,13 +210,20 @@ class PlaylistGenerator:
                 {"role": "user", "content": playlist_prompt}
             ]
             
-            
             # Call DeepSeek Reasoner API
+            start_time = datetime.now()
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=messages,
-                temperature=1.5 # Higher temperature for more creative responses
+                temperature=1.5, # Higher temperature for more creative responses
+                response_format={
+                    'type': 'json_object'
+                }
             )
+            end_time = datetime.now()
+            request_duration = end_time - start_time
+            
+            playlist_logger.info(f"DeepSeek API request completed in {request_duration.total_seconds():.2f} seconds")
             
             # Extract reasoning and content (specific to deepseek-reasoner)
             reasoning_content = response.choices[0].message.reasoning_content
@@ -139,41 +256,9 @@ class PlaylistGenerator:
                     content = content[json_start:json_end].strip()
                     playlist_logger.debug("Extracted JSON from markdown code block")
             
-            # Parse the JSON response
-            try:
-                playlist_data = json.loads(content)
-                playlist_logger.info(f"Successfully generated playlist with {len(playlist_data)} songs")
-                return playlist_data
-            except json.JSONDecodeError as e:
-                playlist_logger.error(f"Failed to parse playlist JSON: {e}")
-                playlist_logger.error(f"Raw content: {content}")
-                
-                # Attempt to fix common JSON formatting issues
-                try:
-                    # Try to find a valid JSON array in the content
-                    content = content.strip()
-                    if not content.startswith('['):
-                        # Find the first '[' character
-                        start_idx = content.find('[')
-                        if start_idx >= 0:
-                            content = content[start_idx:]
-                            playlist_logger.debug(f"Trimmed content to start with '[': {content[:100]}...")
-                    
-                    # Ensure content ends with ']'
-                    if not content.rstrip().endswith(']'):
-                        end_idx = content.rfind(']')
-                        if end_idx >= 0:
-                            content = content[:end_idx+1]
-                            playlist_logger.debug(f"Trimmed content to end with ']': {content[-100:]}...")
-                    
-                    # Try parsing again
-                    playlist_data = json.loads(content)
-                    playlist_logger.info(f"Successfully parsed playlist after fixing JSON format, {len(playlist_data)} songs")
-                    return playlist_data
-                except json.JSONDecodeError as e2:
-                    playlist_logger.error(f"Failed to parse playlist JSON after attempted fixes: {e2}")
-                    return None
-            
+            # Parse the JSON response using dedicated playlist parser
+            return json_repair.loads(content)
+        
         except Exception as e:
             playlist_logger.error(f"Error generating playlist: {str(e)}")
             playlist_logger.exception("Detailed traceback:")
@@ -194,12 +279,9 @@ class PlaylistGenerator:
         try:
             playlist_logger.info(f"Generating script for theme: '{theme}'")
             
-            # Format the script generation prompt
-            script_prompt = self.script_template.format(
-                theme=theme,
-                num_songs=num_songs,
-                playlist_json=playlist_json
-            )
+            script_prompt = self.script_template.replace("{_theme_}", theme)
+            script_prompt = script_prompt.replace("{_num_songs_}", str(num_songs))
+            script_prompt = script_prompt.replace("{_playlist_json_}", playlist_json)
             
             # Prepare messages for DeepSeek Reasoner
             messages = [
@@ -207,32 +289,32 @@ class PlaylistGenerator:
                 {"role": "user", "content": script_prompt}
             ]
             
-            # Call DeepSeek Reasoner API
+            # Call DeepSeek chat API
             response = self.client.chat.completions.create(
-                model=self.model,
+                model="deepseek-chat",
                 messages=messages,
-                temperature=1.5
+                temperature=1.5, # Higher temperature for more creative responses
             )
             
             # Extract reasoning and content (specific to deepseek-reasoner)
-            reasoning_content = response.choices[0].message.reasoning_content
+            # reasoning_content = response.choices[0].message.reasoning_content
             content = response.choices[0].message.content
             
             playlist_logger.info("DeepSeek script generation completed")
-            playlist_logger.debug(f"Reasoning content: {reasoning_content}.")
+            # playlist_logger.debug(f"Reasoning content: {reasoning_content}.")
             
             # Save reasoning content to file for analysis
-            try:
-                sanitized_theme = self._sanitize_filename(theme)
-                timestamp = self._generate_timestamp()
-                reasoning_filename = f"script_reasoning_{sanitized_theme}_{timestamp}.txt"
-                reasoning_path = settings.SCRIPT_DIR / reasoning_filename
-                settings.SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
-                with open(reasoning_path, 'w', encoding='utf-8') as f:
-                    f.write(reasoning_content)
-                playlist_logger.info(f"Reasoning content saved: {reasoning_path}")
-            except Exception as e:
-                playlist_logger.error(f"Failed to save reasoning content: {e}")
+            # try:
+            #     sanitized_theme = self._sanitize_filename(theme)
+            #     timestamp = self._generate_timestamp()
+            #     reasoning_filename = f"script_reasoning_{sanitized_theme}_{timestamp}.txt"
+            #     reasoning_path = settings.SCRIPT_DIR / reasoning_filename
+            #     settings.SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
+            #     with open(reasoning_path, 'w', encoding='utf-8') as f:
+            #         f.write(reasoning_content)
+            #     playlist_logger.info(f"Reasoning content saved: {reasoning_path}")
+            # except Exception as e:
+            #     playlist_logger.error(f"Failed to save reasoning content: {e}")
             
             # Clean up the content if needed
             # Sometimes the API returns content with JSON embedded in text
@@ -246,7 +328,7 @@ class PlaylistGenerator:
             
             # Parse the JSON response
             try:
-                script_data = json.loads(content)
+                script_data = json_repair.loads(content)
                 playlist_logger.info("Successfully generated DJ script")
                 return script_data
             except json.JSONDecodeError as e:
@@ -446,6 +528,7 @@ def main():
     
     # Setup logging
     import logging
+
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"

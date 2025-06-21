@@ -60,6 +60,7 @@ class AudioMixer:
             return None
     
     def remove_long_silences(
+        self,
         audio: AudioSegment, 
         max_silence_ms: int = 3000,
         silence_threshold: int = -50
@@ -178,7 +179,7 @@ class AudioMixer:
         
         if music_start_delay_ms > 0:
             # Handle case where DJ talks before music starts
-            mixer_logger.info(f"Music will start {music_start_delay_ms}ms after DJ begins")
+            mixer_logger.info(f"Music will start {music_start_delay_ms/1000}s after DJ begins")
             
             # Part 1: DJ voice only (no background music)
             voice_only_section = intro_voice[:music_start_delay_ms]
