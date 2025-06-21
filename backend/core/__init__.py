@@ -1,7 +1,6 @@
 from .tts import TTSGenerator
 from .dj_styles import DJStyle, DJ_STYLES
 from .metadata import SpotifyMetadataFetcher, LyricsFetcher, get_song_metadata 
-from .script_gen import ScriptGenerator
 from .youtube import YouTubeDownloader
 from .playlist_gen import PlaylistGenerator
 from .audio_mix import AudioMixer 

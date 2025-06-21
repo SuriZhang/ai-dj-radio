@@ -236,7 +236,7 @@ class PlaylistGenerator:
             try:
                 sanitized_theme = self._sanitize_filename(theme)
                 timestamp = self._generate_timestamp()
-                reasoning_filename = f"playlist_reasoning_{sanitized_theme}_{timestamp}.txt"
+                reasoning_filename = f"playlist_reasoning_{timestamp}_{sanitized_theme}.txt"
                 reasoning_path = settings.PLAYLIST_DIR / reasoning_filename
                 settings.PLAYLIST_DIR.mkdir(parents=True, exist_ok=True)
                 with open(reasoning_path, 'w', encoding='utf-8') as f:
@@ -257,151 +257,185 @@ class PlaylistGenerator:
                     playlist_logger.debug("Extracted JSON from markdown code block")
             
             # Parse the JSON response using dedicated playlist parser
-            return json_repair.loads(content)
+            return self._parse_playlist_json(content, theme)
         
         except Exception as e:
             playlist_logger.error(f"Error generating playlist: {str(e)}")
             playlist_logger.exception("Detailed traceback:")
             return None
     
-    def generate_script(self, theme: str, num_songs: int, playlist_json: str) -> Optional[Dict]:
+    def generate_script_iteratively(self, theme: str, playlist: List[Dict]) -> Optional[Dict]:
         """
-        Generate DJ script based on playlist.
+        Generate DJ script iteratively - opening, transitions, and ending separately.
         
         Args:
             theme (str): Theme for the playlist
-            num_songs (int): Number of songs
-            playlist_json (str): JSON string of the playlist
+            playlist (List[Dict]): List of song dictionaries
             
         Returns:
             Optional[Dict]: Generated script as JSON dict or None if failed
         """
         try:
-            playlist_logger.info(f"Generating script for theme: '{theme}'")
+            playlist_logger.info(f"Generating script iteratively for theme: '{theme}'")
             
-            script_prompt = self.script_template.replace("{_theme_}", theme)
-            script_prompt = script_prompt.replace("{_num_songs_}", str(num_songs))
-            script_prompt = script_prompt.replace("{_playlist_json_}", playlist_json)
+            # Initialize script structure
+            script = {
+                "opening": "",
+                "transitions": [],
+                "ending": ""
+            }
             
-            # Prepare messages for DeepSeek Reasoner
+            # Step 1: Generate opening
+            opening = self._generate_opening(theme, playlist[0])
+            if not opening:
+                playlist_logger.error("Failed to generate opening")
+                return None
+            script["opening"] = opening
+            
+            # Step 2: Generate transitions
+            for i in range(len(playlist) - 1):
+                current_song = playlist[i]
+                next_song = playlist[i + 1]
+                
+                transition = self._generate_transition(current_song, next_song)
+                if not transition:
+                    playlist_logger.error(f"Failed to generate transition from {current_song['artist']} - {current_song['title']} to {next_song['artist']} - {next_song['title']}")
+                    return None
+                    
+                script["transitions"].append({
+                    "from": f"{current_song['artist']} - {current_song['title']}",
+                    "to": f"{next_song['artist']} - {next_song['title']}",
+                    "script": transition
+                })
+            
+            # Step 3: Generate ending
+            ending = self._generate_ending(theme, playlist[-1])
+            if not ending:
+                playlist_logger.error("Failed to generate ending")
+                return None
+            script["ending"] = ending
+            
+            playlist_logger.info("Successfully generated complete script iteratively")
+            return script
+            
+        except Exception as e:
+            playlist_logger.error(f"Error generating script iteratively: {e}")
+            return None
+
+    def _generate_opening(self, theme: str, first_song: Dict) -> Optional[str]:
+        """Generate opening section of the script."""
+        try:
+            opening_prompt = f"""你是一位资深的中文陪伴型电台DJ，声音温柔、文艺、富有画面感。请为主题为【{theme}】的节目生成开场白。
+
+第一首歌是：{first_song['artist']} - {first_song['title']} ({first_song['year']})
+
+要求：
+- 内容长度控制在 **大约60秒语音播报长度**，即约280–320字中文
+- 语气温柔、自然、具有情绪感染力
+- 包含：
+    - 自然向听众问好
+    - 介绍你自己（可以用“我是今晚陪你听歌的 DJ 某某”）
+    - 提及节目名称（如“你正在收听的是...”）
+    - 引入今晚的主题，但**不要用“本期节目主题是...”这种写法**。应像朋友聊天般讲出你为何选这个主题，它带来什么感受
+    - 插入一句贴近生活的互动提问（如“现在的你，是还在加班的地铁上？还是刚洗完澡躺在床上呢？”），鼓励听众在评论区/弹幕分享当下心情
+    - 自然过渡至第一首歌（不要生硬）
+
+请直接返回开场白文本，不要JSON格式，不要（背景音乐渐弱）等提示："""
+
             messages = [
                 {"role": "system", "content": self.script_gen_system_prompt},
-                {"role": "user", "content": script_prompt}
+                {"role": "user", "content": opening_prompt}
             ]
-            
-            # Call DeepSeek chat API
+
             response = self.client.chat.completions.create(
                 model="deepseek-chat",
                 messages=messages,
-                temperature=1.5, # Higher temperature for more creative responses
+                temperature=1.5,
             )
-            
-            # Extract reasoning and content (specific to deepseek-reasoner)
-            # reasoning_content = response.choices[0].message.reasoning_content
-            content = response.choices[0].message.content
-            
-            playlist_logger.info("DeepSeek script generation completed")
-            # playlist_logger.debug(f"Reasoning content: {reasoning_content}.")
-            
-            # Save reasoning content to file for analysis
-            # try:
-            #     sanitized_theme = self._sanitize_filename(theme)
-            #     timestamp = self._generate_timestamp()
-            #     reasoning_filename = f"script_reasoning_{sanitized_theme}_{timestamp}.txt"
-            #     reasoning_path = settings.SCRIPT_DIR / reasoning_filename
-            #     settings.SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
-            #     with open(reasoning_path, 'w', encoding='utf-8') as f:
-            #         f.write(reasoning_content)
-            #     playlist_logger.info(f"Reasoning content saved: {reasoning_path}")
-            # except Exception as e:
-            #     playlist_logger.error(f"Failed to save reasoning content: {e}")
-            
-            # Clean up the content if needed
-            # Sometimes the API returns content with JSON embedded in text
-            if '```json' in content:
-                # Extract JSON part from markdown code block
-                json_start = content.find('```json') + 7
-                json_end = content.find('```', json_start)
-                if json_end > json_start:
-                    content = content[json_start:json_end].strip()
-                    playlist_logger.debug("Extracted JSON from markdown code block")
-            
-            # Parse the JSON response
-            try:
-                script_data = json_repair.loads(content)
-                playlist_logger.info("Successfully generated DJ script")
-                return script_data
-            except json.JSONDecodeError as e:
-                playlist_logger.error(f"Failed to parse script JSON: {e}")
-                playlist_logger.error(f"Raw content: {content}")
-                
-                # save the raw content to a file for debugging
-                filename = f"raw_script_{self._generate_timestamp()}_{theme}.txt"
-                raw_script_path = settings.SCRIPT_DIR / filename
-                settings.SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
-                with open(raw_script_path, 'w', encoding='utf-8') as f:
-                    f.write(content)
-                playlist_logger.info(f"Raw script content saved for debugging: {raw_script_path}")
-                
-                # Attempt to fix common JSON formatting issues for script
-                try:
-                    # Fix missing "script": keys in transitions
-                    import re
-                    
-                    # Pattern to find transitions missing "script": key
-                    # Look for lines that start with quote but don't have a colon (missing key)
-                    fixed_content = content
-                    
-                    # Find transitions array and fix missing script keys
-                    transitions_match = re.search(r'"transitions":\s*\[(.*?)\]', fixed_content, re.DOTALL)
-                    if transitions_match:
-                        transitions_content = transitions_match.group(1)
-                        
-                        # Split by transition objects
-                        transition_parts = re.split(r'},\s*{', transitions_content)
-                        fixed_transitions = []
-                        
-                        for i, part in enumerate(transition_parts):
-                            # Clean up the part
-                            if i == 0:
-                                part = part.lstrip('{').strip()
-                            if i == len(transition_parts) - 1:
-                                part = part.rstrip('}').strip()
-                            
-                            # Check if this part has a line that looks like content without a key
-                            lines = part.split('\n')
-                            fixed_lines = []
-                            
-                            for line in lines:
-                                stripped = line.strip()
-                                # If line starts with quote but doesn't contain colon, it might be missing "script":
-                                if (stripped.startswith('"') and ':' not in stripped and 
-                                    not stripped.startswith('"from"') and not stripped.startswith('"to"')):
-                                    # Add "script": before the content
-                                    fixed_lines.append(line.replace(stripped, f'"script": {stripped}'))
-                                else:
-                                    fixed_lines.append(line)
-                            
-                            fixed_transitions.append('\n'.join(fixed_lines))
-                        
-                        # Reconstruct the transitions
-                        fixed_transitions_str = '{\n' + '\n    },\n    {\n'.join(fixed_transitions) + '\n    }'
-                        fixed_content = fixed_content.replace(transitions_match.group(0), f'"transitions": [\n    {fixed_transitions_str}\n  ]')
-                    
-                    # Try parsing the fixed content
-                    script_data = json.loads(fixed_content)
-                    playlist_logger.info("Successfully parsed script after fixing JSON format")
-                    return script_data
-                    
-                except json.JSONDecodeError as e2:
-                    playlist_logger.error(f"Failed to parse script JSON after attempted fixes: {e2}")
-                    return None
-                except Exception as fix_error:
-                    playlist_logger.error(f"Error during JSON fix attempt: {fix_error}")
-                    return None
-                
+
+            opening = response.choices[0].message.content.strip()
+            playlist_logger.info("Successfully generated opening")
+            return opening
+
         except Exception as e:
-            playlist_logger.error(f"Error generating script: {e}")
+            playlist_logger.error(f"Error generating opening: {e}")
+            return None
+
+    def _generate_transition(self, current_song: Dict, next_song: Dict) -> Optional[str]:
+        """Generate transition between two songs."""
+        try:
+            transition_prompt = f"""你是一位资深的中文陪伴型电台DJ。请为以下两首歌之间生成串词：
+
+刚播放完：{current_song['artist']} - {current_song['title']} ({current_song['year']})
+即将播放：{next_song['artist']} - {next_song['title']} ({next_song['year']})
+
+要求：
+- 长度控制在130-150字中文（约30秒语音长度）
+- 第一人称视角，真实自然
+- 语言可带轻微诗意，但不过度造作
+- 不要以"接下来是..."或"这首歌是..."作为开头
+- 可在结尾自然提及即将播放的歌曲名
+- 串词要完整，不突兀，像一个情绪引导（而非功能性播报）
+- 可在结尾自然提及即将播放的歌曲名
+
+请直接返回串词文本，不要JSON格式："""
+
+            messages = [
+                {"role": "system", "content": self.script_gen_system_prompt},
+                {"role": "user", "content": transition_prompt}
+            ]
+
+            response = self.client.chat.completions.create(
+                model="deepseek-chat",
+                messages=messages,
+                temperature=1.5,
+            )
+
+            transition = response.choices[0].message.content.strip()
+            playlist_logger.info(f"Successfully generated transition from {current_song['title']} to {next_song['title']}")
+            return transition
+
+        except Exception as e:
+            playlist_logger.error(f"Error generating transition: {e}")
+            return None
+
+    def _generate_ending(self, theme: str, last_song: Dict) -> Optional[str]:
+        """Generate ending section of the script."""
+        try:
+            ending_prompt = f"""你是一位资深的中文陪伴型电台DJ。请为主题为【{theme}】的节目生成结束语。
+
+最后一首歌是：{last_song['artist']} - {last_song['title']} ({last_song['year']})
+
+要求：
+- 内容控制在约280-320字中文（60秒语音长度）
+- 语气应有余韵、温柔
+- 包含：
+    - 回顾今晚歌单与主题
+    - 对听众陪伴的感性回应
+    - 自然引出“时间差不多了”的结束语境
+    - 再次提及节目名称和你自己，如果听众喜欢本期节目，邀请他们为本期节目点赞、评论、分享
+    - 鼓励听众在评论区分享今晚的感受或推荐歌曲
+    - 表达下次再见的期待与祝福
+
+请直接返回结束语文本，不要JSON格式："""
+
+            messages = [
+                {"role": "system", "content": self.script_gen_system_prompt},
+                {"role": "user", "content": ending_prompt}
+            ]
+
+            response = self.client.chat.completions.create(
+                model="deepseek-chat",
+                messages=messages,
+                temperature=1.5,
+            )
+
+            ending = response.choices[0].message.content.strip()
+            playlist_logger.info("Successfully generated ending")
+            return ending
+
+        except Exception as e:
+            playlist_logger.error(f"Error generating ending: {e}")
             return None
     
     def save_playlist(self, playlist: List[Dict], theme: str, timestamp: str = None) -> Path:
@@ -462,11 +496,12 @@ class PlaylistGenerator:
     
     def generate_complete_show(self, theme: str, num_songs: int, first_song: str) -> Tuple[Optional[List[Dict]], Optional[Dict], Optional[str]]:
         """
-        Generate complete show with playlist and script.
+        Generate complete show with playlist and script using iterative approach.
         
         Args:
             theme (str): Theme for the playlist
             num_songs (int): Number of songs
+            first_song (str): First song to include
             
         Returns:
             Tuple[Optional[List[Dict]], Optional[Dict], Optional[str]]: (playlist, script, timestamp) or (None, None, None) if failed
@@ -480,9 +515,8 @@ class PlaylistGenerator:
             playlist_logger.error("Failed to generate playlist, cannot continue with script generation")
             return None, None, None
         
-        # Step 2: Generate script using the playlist
-        playlist_json = json.dumps(playlist, ensure_ascii=False, indent=2)
-        script = self.generate_script(theme, num_songs, playlist_json)
+        # Step 2: Generate script using iterative approach
+        script = self.generate_script_iteratively(theme, playlist)
         
         if not script:
             playlist_logger.error("Failed to generate script")
