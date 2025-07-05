@@ -42,6 +42,7 @@ data/video/*
 data/scripts/*
 data/lyrics/*
 data/playlists/*
+data/radio_shows/*
 
 # Logs
 *.log

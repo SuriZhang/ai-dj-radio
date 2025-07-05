@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Tuple
 from openai import OpenAI
 from backend.config import settings
 from backend.core.logger import playlist_logger
-import json_repair
+import re
 
 class PlaylistGenerator:
     """
@@ -354,6 +354,8 @@ class PlaylistGenerator:
             )
 
             opening = response.choices[0].message.content.strip()
+            # Remove parentheses and their contents
+            opening = re.sub(r'（[^）]*）', '', opening)
             playlist_logger.info("Successfully generated opening")
             return opening
 
@@ -431,6 +433,8 @@ class PlaylistGenerator:
             )
 
             ending = response.choices[0].message.content.strip()
+            # Remove parentheses and their contents
+            ending = re.sub(r'（[^）]*）', '', ending)
             playlist_logger.info("Successfully generated ending")
             return ending
 

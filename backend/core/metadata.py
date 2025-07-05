@@ -148,12 +148,48 @@ class SpotifyMetadataFetcher:
             artist_id = track_data["artists"][0]["id"]
             genres = self.get_artist_genres(artist_id)
             
+            # Extract album images
+            album_images = []
+            if "album" in track_data and "images" in track_data["album"]:
+                for image in track_data["album"]["images"]:
+                    album_images.append({
+                        "url": image.get("url"),
+                        "height": image.get("height"),
+                        "width": image.get("width")
+                    })
+            
+            # Extract additional track metadata
+            album_info = track_data.get("album", {})
+            
             return {
+                "track_id": track_id,
+                "name": track_data.get("name"),
+                "duration_ms": track_data.get("duration_ms"),
+                "popularity": track_data.get("popularity"),
+                "explicit": track_data.get("explicit"),
+                "preview_url": track_data.get("preview_url"),
+                "external_urls": track_data.get("external_urls", {}),
+                "album": {
+                    "id": album_info.get("id"),
+                    "name": album_info.get("name"),
+                    "album_type": album_info.get("album_type"),
+                    "release_date": album_info.get("release_date"),
+                    "total_tracks": album_info.get("total_tracks"),
+                    "images": album_images
+                },
+                "artists": [
+                    {
+                        "id": artist.get("id"),
+                        "name": artist.get("name"),
+                        "external_urls": artist.get("external_urls", {})
+                    }
+                    for artist in track_data.get("artists", [])
+                ],
                 "genres": genres
             }
         except Exception as e:
             print(f"Error getting track info: {e}")
-            return None 
+            return None
 
 
 class LyricsFetcher:

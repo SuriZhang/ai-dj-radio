@@ -242,7 +242,7 @@ def concatenate_audio_files(
         #     opening = AudioSegment.from_file(opening_audio)
         #     combined_audio += opening
         #     # Add small gap after opening
-        #     combined_audio += AudioSegment.silent(duration=500)  # 0.5 second gap
+        #     combined_audio += AudioSegment.silent(duration=500) # 0.5 second gap
         
         # Add songs with crossfade
         for i, audio_file in enumerate(audio_files):
@@ -306,61 +306,28 @@ def generate_timestamped_rundown(
     timestamps = []
     
     try:
-        # Opening segment
-        if script.get("opening") and tts_files.get("opening"):
-            try:
-                opening_audio = AudioSegment.from_file(tts_files["opening"])
-                opening_duration = len(opening_audio) / 1000.0  # Convert to seconds
-            except Exception as e:
-                logger.warning(f"Could not get opening duration: {e}")
-                # Estimate based on text length (approx 5 chars per second in Chinese)
-                opening_duration = len(script["opening"]) / 5.0
-            
-            timestamps.append({
-                "time": _format_timestamp(current_time),
-                "type": "opening",
-                "content": "Opening / DJ Introduction",
-                "duration": opening_duration,
-                "text_preview": script["opening"][:100] + "..." if len(script["opening"]) > 100 else script["opening"]
-            })
-            current_time += opening_duration
-        
         # Songs and transitions
         for i, song in enumerate(playlist):
-            # Add transition before song (except for first song)
-            if i > 0 and i-1 < len(script.get("transitions", [])):
-                transition = script["transitions"][i-1]
-                
-                # Get transition duration from TTS file
-                transition_duration = 30.0  # Default 30 seconds
-                if i-1 < len(tts_files.get("transitions", [])):
-                    try:
-                        transition_audio = AudioSegment.from_file(tts_files["transitions"][i-1])
-                        transition_duration = len(transition_audio) / 1000.0
-                    except Exception as e:
-                        logger.warning(f"Could not get transition {i-1} duration: {e}")
-                        # Estimate based on text length
-                        transition_duration = len(transition["script"]) / 5.0
-                
-                timestamps.append({
-                    "time": _format_timestamp(current_time),
-                    "type": "transition",
-                    "content": f"Transition: {transition['from']} → {transition['to']}",
-                    "duration": transition_duration,
-                    "text_preview": transition["script"][:100] + "..." if len(transition["script"]) > 100 else transition["script"]
-                })
-                current_time += transition_duration
-            
-            # Add song
             song_duration = _get_song_duration(processed_songs[i] if i < len(processed_songs) else None, logger)
             
+            # Get Spotify metadata for album images
+            song_metadata = get_song_metadata(song["title"], song["artist"])
+            album_images = []
+            
+            if song_metadata and song_metadata.get("spotify_metadata"):
+                spotify_data = song_metadata["spotify_metadata"]
+                
+                # Extract album images
+                album_info = spotify_data.get("album", {})
+                album_images = album_info.get("images", [])
+
             timestamps.append({
                 "time": _format_timestamp(current_time),
                 "type": "song",
                 "content": f"{song['artist']} - {song['title']} ({song['year']})",
                 "duration": song_duration,
                 "album": song.get('album', ''),
-                "reason": song.get('reason', '')
+                "album_images": album_images,
             })
             current_time += song_duration
             
@@ -385,7 +352,6 @@ def generate_timestamped_rundown(
                 "type": "ending",
                 "content": "Ending / DJ Farewell",
                 "duration": ending_duration,
-                "text_preview": script["ending"][:100] + "..." if len(script["ending"]) > 100 else script["ending"]
             })
             current_time += ending_duration
         
@@ -428,42 +394,6 @@ def _get_song_duration(song_path: Optional[Path], logger: logging.Logger) -> flo
     except Exception as e:
         logger.warning(f"Could not get duration for {song_path}: {e}")
         return 210.0  # Default fallback
-
-def print_timestamped_rundown(timestamped_info: Dict):
-    """Print formatted timestamped rundown to console."""
-    if not timestamped_info:
-        print("No timestamped information available")
-        return
-        
-    print("\n" + "="*60)
-    print("📻 RADIO SHOW RUNDOWN 📻")
-    print("="*60)
-    print(f"Total Duration: {timestamped_info['total_duration_formatted']}")
-    print(f"Songs: {timestamped_info['summary']['total_songs']}")
-    print(f"Transitions: {timestamped_info['summary']['total_transitions']}")
-    print(f"Crossfade: {timestamped_info['summary']['crossfade_duration_ms']}ms")
-    print("-"*60)
-    
-    for i, segment in enumerate(timestamped_info['timestamps']):
-        if segment['type'] == 'opening':
-            print(f"{segment['time']} 🎙️  {segment['content']}")
-            print(f"         Duration: {segment['duration']:.1f}s")
-        elif segment['type'] == 'transition':
-            print(f"{segment['time']} 🔄 {segment['content']}")
-            print(f"         Duration: {segment['duration']:.1f}s")
-        elif segment['type'] == 'song':
-            print(f"{segment['time']} 🎵 {segment['content']}")
-            print(f"         Duration: {segment['duration']:.1f}s ({segment['duration']/60:.1f}min)")
-            if segment.get('album'):
-                print(f"         Album: {segment['album']}")
-        elif segment['type'] == 'ending':
-            print(f"{segment['time']} 🎙️  {segment['content']}")
-            print(f"         Duration: {segment['duration']:.1f}s")
-        
-        if i < len(timestamped_info['timestamps']) - 1:
-            print()
-    
-    print("="*60)
 
 def save_timestamped_info(timestamped_info: Dict, output_path: Path, theme: str) -> Path:
     """Save timestamped information to JSON file."""
@@ -651,9 +581,6 @@ def main():
         crossfade_duration_ms=args.crossfade_duration,
         logger=logger
     )
-    
-    # Print rundown to console
-    print_timestamped_rundown(timestamped_info)
     
     # Save timestamped info to file
     if timestamped_info:
