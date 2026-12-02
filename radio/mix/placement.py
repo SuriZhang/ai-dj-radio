@@ -75,6 +75,7 @@ class GapLayout:
     voices: list[Placed] = field(default_factory=list)
     ducks: list[Span] = field(default_factory=list)  # music under these spans is lowered
     bed: Optional[Span] = None
+    bed_src: Optional[tuple[str, float, float]] = None  # (prev|next, src_in, src_out): a vocal-free loop
     prev_fade_out: float = 0.0
     next_fade_in: float = 0.0
     note: str = ""
@@ -138,7 +139,14 @@ def over_intro(block: VoiceBlock, ctx: GapContext) -> Optional[GapLayout]:
         return None
     start = max(lead, room - block.duration)  # finish right before the vocal (+margin)
     duck_a = max(0.0, start - ctx.cfg["duck"]["attack_ms"] / 1000)
-    return GapLayout("over_intro", _edge_gap(ctx), voices=[Placed("next_start", start, block)],
+    gap = _edge_gap(ctx)
+    if ctx.prev is not None:
+        # never talk over the previous song's last vocal: hold the next song back if needed
+        # (unknown last vocal -> assume it sings to the end)
+        lve = ctx.prev.last_vocal_end
+        sung_until = -(ctx.prev.duration - lve) if lve is not None else 0.0  # relative to prev_end
+        gap = max(gap, sung_until + ctx.margin - start)
+    return GapLayout("over_intro", gap, voices=[Placed("next_start", start, block)],
                      ducks=[Span("next_start", duck_a, "next_start", start + block.duration)],
                      prev_fade_out=ctx.xfade if ctx.prev else 0, next_fade_in=ctx.xfade if ctx.prev else 0)
 
@@ -174,18 +182,47 @@ def split(block: VoiceBlock, ctx: GapContext) -> Optional[GapLayout]:
         la, lb = over_outro(a, ctx), over_intro(b, ctx)
         if la and lb:
             # keep the pause the writer asked for between the halves (e.g. [pause:2])
+            gap = max(la.gap, lb.gap)  # both are lower bounds that keep talk off the vocals
             a_end = la.voices[0].offset + a.duration  # relative to prev_end
-            b_start = _edge_gap(ctx) + lb.voices[0].offset  # next_start = prev_end + gap
+            b_start = gap + lb.voices[0].offset  # next_start = prev_end + gap
             if b_start - a_end < max(block.gap_s, a.pieces[-1].pause_after):
                 continue
-            return GapLayout("split", _edge_gap(ctx), voices=la.voices + lb.voices, ducks=la.ducks + lb.ducks,
+            return GapLayout("split", gap, voices=la.voices + lb.voices, ducks=la.ducks + lb.ducks,
                              prev_fade_out=ctx.xfade, next_fade_in=ctx.xfade, note=f"split at piece {k}")
+    return None
+
+
+MIN_BED_LOOP_S = 4.0
+
+
+def _bed_source(ctx: GapContext) -> Optional[tuple[str, float, float]]:
+    """A vocal-free stretch of a neighbouring song to loop under standalone talk, or None."""
+    def intro(s):
+        if s.first_vocal is None and s.last_vocal_end is None:  # instrumental
+            return 0.0, min(20.0, s.duration)
+        return (0.0, s.first_vocal) if s.first_vocal is not None else None
+
+    def outro(s):
+        if s.last_vocal_end is None:
+            return None
+        return min(s.duration, s.last_vocal_end + ctx.margin), s.duration
+
+    for which, s, part in (("next", ctx.next, intro), ("prev", ctx.prev, outro),
+                           ("prev", ctx.prev, intro), ("next", ctx.next, outro)):
+        if s is None:
+            continue
+        r = part(s)
+        if r and r[1] - r[0] >= MIN_BED_LOOP_S:
+            return which, round(r[0], 3), round(r[1], 3)
     return None
 
 
 def _standalone(block: VoiceBlock, ctx: GapContext, with_bed: bool, name: str) -> Optional[GapLayout]:
     if block.duration <= 0:
         return None
+    src = _bed_source(ctx) if with_bed else None
+    if with_bed and src is None:
+        return None  # no vocal-free stretch to loop: the next strategy (usually standalone_dry) takes it
     pad = float(ctx.cfg["standalone_pad_s"])
     fade = float(ctx.cfg["bed"].get("fade_s", 1.5)) if with_bed else 0.0
     gap = pad + block.duration + pad
@@ -195,6 +232,7 @@ def _standalone(block: VoiceBlock, ctx: GapContext, with_bed: bool, name: str) -
     if with_bed and (ctx.prev or ctx.next):
         # bed runs under the talk and fades out as the next song comes in
         lay.bed = Span("prev_end", 0.0, "next_start", fade if ctx.next else 0.0)
+        lay.bed_src = src
     return lay
 
 

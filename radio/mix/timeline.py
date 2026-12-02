@@ -67,7 +67,7 @@ def build_timeline(songs: list[VerifiedSong], blocks: list[VoiceBlock], cfg: dic
             autos.append(duck_automation("music", a, b, cfg, f"{lay.strategy} gap {g}"))
         # bed
         if lay.bed is not None:
-            clips.append(_bed_clip(lay.bed, prev, nxt, prev_end, next_start, cfg, g, src_lufs))
+            clips.append(_bed_clip(lay.bed, lay.bed_src, prev, nxt, prev_end, next_start, cfg, g, src_lufs))
         # next song
         if nxt is not None:
             c = Clip(id=f"m_{nxt.id}", track="music", source=nxt.audio_path, src_in=0.0,
@@ -87,14 +87,13 @@ def build_timeline(songs: list[VerifiedSong], blocks: list[VoiceBlock], cfg: dic
                     markers=markers, placements=placements)
 
 
-def _bed_clip(span: Span, prev, nxt, prev_end, next_start, cfg, g, src_lufs) -> Clip:
+def _bed_clip(span: Span, bed_src, prev, nxt, prev_end, next_start, cfg, g, src_lufs) -> Clip:
     a = _resolve(span.anchor_a, span.off_a, prev_end, next_start)
     b = _resolve(span.anchor_b, span.off_b, prev_end, next_start)
-    src = nxt or prev
-    an = src.analysis
-    loop_end = an.first_vocal if (an.first_vocal and an.first_vocal > 4) else min(20.0, an.duration)
+    which, src_in, loop_end = bed_src  # chosen by placement: a vocal-free stretch only
+    src = nxt if which == "next" else prev
     fade = float(cfg["bed"].get("fade_s", 1.5))
-    return Clip(id=f"bed_{g}", track="bed", source=src.audio_path, src_in=0.0, src_out=round(loop_end, 3),
+    return Clip(id=f"bed_{g}", track="bed", source=src.audio_path, src_in=src_in, src_out=round(loop_end, 3),
                 start=round(a, 3), loop=True, duration=round(max(0.5, b - a), 3),
                 gain_db=float(cfg["bed"]["level_lufs"]) - src_lufs, fade_in=fade, fade_out=fade,
                 meta={"bed_from": src.id})

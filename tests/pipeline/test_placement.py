@@ -90,3 +90,23 @@ def test_outro_talk_never_runs_into_the_next_songs_vocals():
     voice_end = lay.voices[0].offset + 13.4  # relative to prev_end
     next_vocal = lay.gap + 0.5
     assert next_vocal >= voice_end
+
+
+def test_intro_talk_never_runs_over_the_previous_songs_vocals():
+    # previous song sings to its very end, next song has a short intro: the join is pushed back
+    lay = choose(block(2.0), GapContext(song(20, 200, 200), song(4, 180, 200), CFG))
+    assert lay.strategy == "over_intro"
+    talk_start = lay.gap + lay.voices[0].offset  # relative to prev_end
+    assert talk_start >= 0 + CFG["intro_safety_margin_s"] - 1e-6
+    assert lay.voices[0].offset + 2.0 <= 4 - CFG["intro_safety_margin_s"] + 1e-6  # still before next vocal
+
+
+def test_bed_loops_only_a_vocal_free_stretch():
+    # next song sings at 3 s: its intro is too short, so the bed comes from the previous song's outro
+    lay = choose(block(70.0, types=("talk",)), GapContext(song(20, 170, 200), song(3, 180, 200), CFG))
+    assert lay.strategy == "standalone_bed"
+    which, a, b = lay.bed_src
+    assert which == "prev" and a >= 170 and b == 200
+    # nobody has a vocal-free stretch of 4 s or more -> talk goes dry rather than over vocals
+    lay = choose(block(70.0, types=("talk",)), GapContext(song(1, 199, 200), song(2, 199, 200), CFG))
+    assert lay.strategy == "standalone_dry" and lay.bed is None
