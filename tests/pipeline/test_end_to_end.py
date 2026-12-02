@@ -137,3 +137,15 @@ def test_rerunning_a_stage_rebuilds_everything_after_it(tmp_path):
     state = run(ep, to="S5")
     assert ep.p("script.json").stat().st_mtime_ns != stamp
     assert not ep.exists("checks.json") and "S6" not in state["stages"]
+
+
+def test_audio_check_errors_stop_the_pipeline(tmp_path, monkeypatch):
+    ep = make_ep(tmp_path, n=2)
+    run(ep, to="S8")
+    from radio.stages import s09_audio_check
+    monkeypatch.setattr(s09_audio_check, "voice_over_music_issues", lambda tl: ["v_x at 1.0s: music only -2 dB"])
+    with pytest.raises(StageFailed, match="voice_clarity"):
+        run(ep)
+    assert not ep.exists("audio_checks.json") and not ep.exists("episode.mp4")
+    assert not ep.exists("publish/manifest.json")
+    assert ep.exists("mix/audio_checks.last.json")

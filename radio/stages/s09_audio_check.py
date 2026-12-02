@@ -54,10 +54,16 @@ def run(ep) -> None:
             issues.append({"check": "silence", "severity": "error", "message": f"{b - a:.1f}s silence at {a:.1f}s"})
     for msg in voice_over_music_issues(tl):
         issues.append({"check": "voice_clarity", "severity": "error", "message": msg})
-    ep.write("audio_checks.json", {
-        "duration_min": round(minutes, 2), "loudness": stats, "issues": issues,
-        "passed": not any(i["severity"] == "error" for i in issues),
+    errors = [i for i in issues if i["severity"] == "error"]
+    report = {
+        "duration_min": round(minutes, 2), "loudness": stats, "issues": issues, "passed": not errors,
         "strategies": sorted({p["strategy"] for p in tl.placements}),
-        "todo": "M5: ASR read-back of each TTS chunk vs script, pronunciation dictionary"})
+        "todo": "M5: ASR read-back of each TTS chunk vs script, pronunciation dictionary"}
+    ep.write("mix/audio_checks.last.json", report)  # kept even when the stage fails, for debugging
+    ep.write("audio_checks.json", report)
     for i in issues:
         ep.log.warning(f"[S9] {i['severity']}: {i['check']} {i['message']}")
+    if errors:
+        # never render or package audio the checks rejected
+        raise RuntimeError(f"{len(errors)} audio check error(s): "
+                           + "; ".join(f"{i['check']}: {i['message']}" for i in errors[:5]))
