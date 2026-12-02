@@ -18,6 +18,13 @@ def silences(wav, min_s: float = 3.0, db: float = -50) -> list[tuple[float, floa
     return list(zip(starts, ends))
 
 
+def unplanned_silences(tl: Timeline, found: list[tuple[float, float]], edge: float = 0.5
+                       ) -> list[tuple[float, float]]:
+    """Detected silences during which the timeline has a clip that should be audible."""
+    return [(a, b) for a, b in found
+            if any(c.start < b - edge and c.end > a + edge for c in tl.clips)]
+
+
 def voice_over_music_issues(tl: Timeline, min_duck_db: float = 8.0) -> list[str]:
     music = [c for c in tl.clips if c.track == "music"]
     autos = [a for a in tl.automation if a.track == "music"]
@@ -48,8 +55,9 @@ def run(ep) -> None:
                        "message": f"{stats['output_lufs']} LUFS, target {ln['target_lufs']}±1"})
     if stats.get("output_tp", -99) > ln["true_peak_db"] + 0.5:
         issues.append({"check": "true_peak", "severity": "error", "message": f"true peak {stats['output_tp']} dBTP"})
-    # silences we did not plan (talk pauses are under 3 s by construction)
-    for a, b in silences(ep.p("mix/episode.wav")):
+    # silences we did not plan: something on the timeline should be sounding there
+    # (a dry talk with a written [pause:4] has no clip in the gap, so it is not flagged)
+    for a, b in unplanned_silences(tl, silences(ep.p("mix/episode.wav"))):
         if a > 1.0 and b < tl.duration - 1.0:
             issues.append({"check": "silence", "severity": "error", "message": f"{b - a:.1f}s silence at {a:.1f}s"})
     for msg in voice_over_music_issues(tl):

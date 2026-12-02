@@ -49,3 +49,13 @@ def test_render_ducks_music_under_voice_and_hits_loudness(tmp_path):
     assert 20 * np.log10(after / under) > 10  # ducked by >10 dB
     # songs play in full
     assert abs(music2.length() - 30) < 1e-6
+
+
+def test_written_pauses_are_not_silence_errors():
+    from radio.schemas import Clip, Timeline
+    from radio.stages.s09_audio_check import unplanned_silences
+    clips = [Clip(id="v0", track="voice", source="a.wav", src_in=0, src_out=5, start=10),
+             Clip(id="v1", track="voice", source="b.wav", src_in=0, src_out=5, start=19)]  # [pause:4] between
+    tl = Timeline(sample_rate=44100, duration=30, clips=clips, automation=[], markers=[], placements=[])
+    assert unplanned_silences(tl, [(15.0, 19.0)]) == []          # planned gap
+    assert unplanned_silences(tl, [(11.0, 14.5)]) == [(11.0, 14.5)]  # a voice clip went quiet
