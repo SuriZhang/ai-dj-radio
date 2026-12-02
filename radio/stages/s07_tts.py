@@ -38,6 +38,37 @@ def chunks_for(text: str, marker_kind: str) -> list[tuple[str, float]]:
     return [(t, p) for t, p in out if strip_markers(t)]
 
 
+def _valid_hit(cache: Path, key: str) -> Path | None:
+    """A cached file counts only if it decodes; a broken one is removed so it gets synthesized again."""
+    for f in cache.glob(key + ".*"):
+        try:
+            if probe_duration(f) > 0:
+                return f
+        except Exception:  # noqa: BLE001 - any decode failure means the entry is unusable
+            pass
+        f.unlink(missing_ok=True)
+    return None
+
+
+def _synthesize_into_cache(backend, sent: str, voice: dict, cache: Path, key: str):
+    """Synthesize into a scratch dir and move into the cache only after the audio probes fine."""
+    tmp = cache / ".partial"
+    tmp.mkdir(exist_ok=True)
+    for f in tmp.glob(key + ".*"):
+        f.unlink()
+    try:
+        res = backend.synthesize(sent, tmp / f"{key}.mp3", voice)
+        got = Path(res.audio_path)
+        if probe_duration(got) <= 0:
+            raise RuntimeError(f"TTS returned empty audio for: {sent[:40]}")
+        final = cache / f"{key}{got.suffix}"
+        got.replace(final)
+        return final, res
+    finally:
+        for f in tmp.glob(key + ".*"):
+            f.unlink(missing_ok=True)
+
+
 def run(ep) -> None:
     script = ep.read("script.json", Script)
     backend, voice, provider = ep.providers.tts(ep.show.tts.get("voice_role", "host"))
@@ -57,12 +88,9 @@ def run(ep) -> None:
         for i, (raw, pause_after) in enumerate(chunks_for(seg.text, kind)):
             sent = translate(normalize_for_tts(raw))
             key = hashlib.md5(f"{provider}:{sorted(voice.items())}:{sent}".encode()).hexdigest()
-            hit = next(iter(cache.glob(key + ".*")), None)
+            hit = _valid_hit(cache, key)
             if hit is None:
-                res = backend.synthesize(sent, cache / f"{key}.mp3", voice)
-                hit = Path(res.audio_path)
-                if hit.stem != key:
-                    hit = hit.rename(cache / f"{key}{hit.suffix}")
+                hit, res = _synthesize_into_cache(backend, sent, voice, cache, key)
                 ep.cost.record(stage="S7", role="tts", provider=provider, model=str(voice.get("model", "")),
                                usd=price * res.chars / 1000, units={"chars": res.chars})
             else:

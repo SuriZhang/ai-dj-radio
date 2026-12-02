@@ -32,3 +32,23 @@ def test_normalize():
     assert int_to_hanzi(12000) == "一万二千"
     assert int_to_hanzi(105) == "一百零五"
     assert int_to_hanzi(15) == "十五"
+
+
+def test_broken_tts_cache_entries_are_resynthesized(tmp_path):
+    import pytest
+    from radio.providers.mock import MockTTS
+    from radio.stages.s07_tts import _synthesize_into_cache, _valid_hit
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "k1.mp3").write_bytes(b"truncated")  # left behind by a bad response
+    assert _valid_hit(cache, "k1") is None and not (cache / "k1.mp3").exists()
+
+    class Broken:
+        def synthesize(self, text, out, voice):
+            out.write_bytes(b"junk")
+            raise RuntimeError("probe failed")
+    with pytest.raises(RuntimeError):
+        _synthesize_into_cache(Broken(), "你好", {}, cache, "k2")
+    assert list(cache.glob("k2.*")) == [] and list((cache / ".partial").glob("*")) == []
+    hit, _ = _synthesize_into_cache(MockTTS("mock", {}), "你好", {}, cache, "k3")
+    assert _valid_hit(cache, "k3") == hit
