@@ -1,0 +1,13 @@
+# Same songs and script, music-first rendering: proves the mixer is config-driven (plan §10 P0 #7).
+name: knowledge-music-first
+mix:
+  placement_order: [over_intro, over_outro, silence]
+  allowed_placements_by_segment:
+    cold_open: [over_intro, standalone_dry]
+    bridge: [over_intro, over_outro]
+    back_announce: [over_outro, over_intro]
+    talk: [over_intro, over_outro]
+    sign_off: [over_outro]
+    silence: [silence]
+  duck: {depth_db: -9, attack_ms: 400, release_ms: 1200}
+  crossfade_ms: {default: 3000}

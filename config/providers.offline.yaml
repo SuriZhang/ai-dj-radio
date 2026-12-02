@@ -1,0 +1,22 @@
+# Offline profile: no network, no keys. Used by tests and `python -m radio demo`.
+llm:
+  roles:
+    planner:    {provider: mock}
+    writer:     {provider: mock}
+    researcher: {provider: mock}
+    extractor:  {provider: mock}
+    checker:    {provider: mock}
+    translator: {provider: mock}
+  providers:
+    mock: {kind: mock}
+tts:
+  default: {provider: mock, voice_id: demo}
+  providers:
+    mock: {kind: mock, chars_per_sec: 4.2}
+music:
+  meta:   {kind: mock}
+  source: {kind: mock}
+  lyrics: {kind: mock}
+  cover:  {kind: mock}
+budget:
+  per_episode_usd: 1.0

@@ -1,0 +1,11 @@
+# Visual theme pack for the knowledge show (video-visual-design §4.2). One-time assets live here:
+#   emblem.png  the signature object (radio / turntable). Missing -> drawn placeholder (Suri to pick pre-launch)
+#   fonts/      open-licence fonts (Source Han Sans / LXGW WenKai, SIL OFL). Don't ship system fonts.
+font: WenQuanYi Zen Hei   # placeholder available in the container; swap for 思源黑体 before launch
+layout:                   # 1920x1080 canvas coordinates
+  title_xy: [110, 80]
+  song_card_xy: [110, 560]
+  now_playing_xy: [310, 890]
+  lyric_xy: [600, 640]
+  sub_y: 1030
+  fact_xy: [110, 420]

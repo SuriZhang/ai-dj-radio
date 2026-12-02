@@ -1,0 +1,40 @@
+# Knowledge-style music show (阿野ayer / HOPICO style). Changing show type = changing this file.
+name: knowledge
+tts:
+  voice_role: host
+text:
+  chars_per_sec: 4.2          # recalibrate once the TTS voice is final
+  max_sounds_per_segment: 1
+  max_cliches_per_1k: 1.5
+retries:
+  song_replace_rounds: 2
+  segment_rewrite_rounds: 2
+mix:
+  placement_order: [over_intro, split, over_outro, standalone_bed]
+  allowed_placements_by_segment:
+    cold_open: [standalone_bed, over_intro]
+    bridge: [over_intro, split, over_outro, standalone_bed]
+    back_announce: [over_outro, standalone_bed]
+    talk: [standalone_bed, standalone_dry]
+    sign_off: [over_outro, standalone_bed]
+    silence: [silence]
+  intro_safety_margin_s: 1.0
+  duck: {depth_db: -14, attack_ms: 300, release_ms: 800}
+  bed: {source: neighbor_intro_loop, level_lufs: -32, fade_s: 1.5}
+  crossfade_ms: {default: 1500}
+  loudness: {target_lufs: -16, true_peak_db: -1, source_lufs: -16}
+visual:
+  theme_pack: shows/knowledge/visual
+  resolution: [1920, 1080]
+  fps: 25
+  palette: from_covers
+  layers: [chapter, host_sub, fact_tag, song_card, now_playing, lyric, waveform]
+  lyrics: {enabled: true, translate_non_chinese: true, max_offset_s: 1.5}
+  host_subtitles: {burn_in: true, export_srt: true}
+  song_card_sec: 4
+publish:
+  platform: bilibili
+  # AI label only in publish metadata, never in the show itself (Suri, 12-01)
+  ai_label:
+    bilibili_declaration: "作者声明：内容由 AI 生成"
+    description_note: "本节目的主持语音由 AI 合成。"

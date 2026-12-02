@@ -1,0 +1,70 @@
+"""Placement strategies are tested on durations only: no audio needed."""
+import copy
+
+from radio.config import DEFAULT_MIX, deep_merge
+from radio.mix.placement import GapContext, VoiceBlock, VoicePiece, choose
+from radio.schemas import SongAnalysis
+
+CFG = copy.deepcopy(DEFAULT_MIX)
+
+
+def song(first, last_end, dur):
+    return SongAnalysis(duration=dur, first_vocal=first, last_vocal_end=last_end)
+
+
+def block(*durs, types=("bridge",)):
+    return VoiceBlock([VoicePiece(f"v{i}.wav", d, "seg", i) for i, d in enumerate(durs)], list(types), gap_s=0.4)
+
+
+def test_short_talk_goes_over_next_intro():
+    lay = choose(block(6.0), GapContext(song(30, 180, 200), song(15, 180, 200), CFG))
+    assert lay.strategy == "over_intro"
+    start = lay.voices[0].offset
+    assert start + 6.0 <= 15 - CFG["intro_safety_margin_s"] + 1e-6  # ends before the vocal comes in
+    assert lay.gap < 0  # songs crossfade; nothing is trimmed
+
+
+def test_talk_over_outro_when_intro_is_too_short():
+    lay = choose(block(10.0), GapContext(song(20, 170, 200), song(3, 180, 200), CFG))
+    assert lay.strategy == "over_outro"
+    assert lay.voices[0].anchor == "prev_end" and lay.voices[0].offset < 0
+
+
+def test_split_across_outro_and_intro():
+    lay = choose(block(9.0, 9.0), GapContext(song(20, 185, 200), song(12, 180, 200), CFG))
+    assert lay.strategy == "split"
+    assert {v.anchor for v in lay.voices} == {"prev_end", "next_start"}
+
+
+def test_long_knowledge_talk_is_standalone_with_bed():
+    lay = choose(block(70.0, types=("talk",)), GapContext(song(20, 185, 200), song(12, 180, 200), CFG))
+    assert lay.strategy == "standalone_bed"
+    assert lay.bed is not None and lay.gap > 70
+
+
+def test_silence_segment_crossfades():
+    lay = choose(block(types=("silence",)), GapContext(song(20, 185, 200), song(12, 180, 200), CFG))
+    assert lay.strategy == "silence" and lay.gap < 0
+
+
+def test_instrumental_neighbours_fall_back_to_standalone():
+    inst = SongAnalysis(duration=200, first_vocal=None, last_vocal_end=None)
+    lay = choose(block(8.0), GapContext(inst, inst, CFG))
+    assert lay.strategy == "standalone_bed"
+
+
+def test_show_config_alone_changes_the_strategy():
+    music_first = deep_merge(CFG, {"placement_order": ["over_intro", "over_outro", "silence"],
+                                   "allowed_placements_by_segment": {"talk": ["over_intro", "over_outro"]}})
+    ctx_a = GapContext(song(20, 150, 200), song(30, 180, 200), CFG)
+    ctx_b = GapContext(song(20, 150, 200), song(30, 180, 200), music_first)
+    talk = block(20.0, types=("talk",))
+    assert choose(talk, ctx_a).strategy == "standalone_bed"
+    assert choose(talk, ctx_b).strategy == "over_intro"
+
+
+def test_edges_of_the_show():
+    cold = choose(block(20.0, types=("cold_open",)), GapContext(None, song(12, 180, 200), CFG))
+    assert cold.strategy == "standalone_bed" and cold.voices[0].offset > 0
+    sign = choose(block(8.0, types=("sign_off",)), GapContext(song(20, 180, 200), None, CFG))
+    assert sign.strategy == "over_outro"

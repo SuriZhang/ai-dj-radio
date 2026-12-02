@@ -14,3 +14,10 @@ langdetect>=1.0.9
 lyricsgenius>=3.0.1
 librosa>=0.11.0
 soundfile>=0.12.1
+# radio/ pipeline (v1)
+numpy>=1.26
+PyYAML>=6.0
+pyloudnorm>=0.1.1
+Pillow>=10.0
+anthropic>=0.40   # only if a role uses provider kind "anthropic"
+pytest>=8.0

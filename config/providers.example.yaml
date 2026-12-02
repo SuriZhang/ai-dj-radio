@@ -1,0 +1,51 @@
+# Copy to config/providers.yaml (git-ignored) and adjust. Vendor and model names live ONLY here.
+# Keys come from .env (see .env.example). Prices are USD per 1M tokens, used for cost.json.
+#
+# Roles (integration-plan §7.2): writer and planner shape what listeners hear -> strong model;
+# researcher / extractor / checker are high-volume -> cheaper models. The checker should be a
+# different vendor from the writer so they don't share blind spots.
+# Before switching any role to another model, run the regression suite (§7.5).
+llm:
+  roles:
+    planner:    {provider: anthropic, model: claude-opus-5-5, options: {effort: high}, fallback: [deepseek/deepseek-chat]}
+    writer:     {provider: anthropic, model: claude-opus-5-5, options: {effort: high}, fallback: [deepseek/deepseek-chat]}
+    researcher: {provider: deepseek,  model: deepseek-chat}
+    extractor:  {provider: qwen,      model: qwen-flash}
+    checker:    {provider: qwen,      model: qwen-plus}
+    translator: {provider: deepseek,  model: deepseek-chat}
+  providers:
+    anthropic:
+      kind: anthropic
+      api_key_env: ANTHROPIC_API_KEY
+      prices: {claude-opus-5-5: {input: 4.0, output: 20.0, cache_read: 0.2}, claude-haiku-5-5: {input: 0.1, output: 0.5}}
+    deepseek:
+      kind: openai_compat
+      base_url: https://api.deepseek.com
+      api_key_env: DEEPSEEK_API_KEY
+      prices: {deepseek-chat: {input: 0.28, output: 0.42}}   # check current price list
+    qwen:
+      kind: openai_compat
+      base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+      api_key_env: DASHSCOPE_API_KEY
+      prices: {}   # fill from the DashScope price page
+
+tts:
+  # Fish s3-pro is the current preferred host voice (E7b); Doubao 3.0 is the runner-up.
+  default: {provider: fish, model: s3-pro, voice_id: <fish reference_id>, speed: 1.0}
+  voices:
+    host: {provider: fish, model: s3-pro, voice_id: <fish reference_id>, speed: 1.0}
+  providers:
+    fish:    {kind: fish, api_key_env: FISH_API_KEY, usd_per_1k_chars: 0.015}   # $15 / 1M UTF-8 bytes
+    doubao:  {kind: doubao, app_id_env: DOUBAO_APP_ID, api_key_env: DOUBAO_ACCESS_KEY, resource_id: seed-tts-3.0}
+    minimax: {kind: minimax, api_key_env: MINIMAX_API_KEY, group_id_env: MINIMAX_GROUP_ID, model: speech-2.8-hd}
+
+music:   # M2 adds: musicbrainz / ytdlp / lrclib / coverartarchive
+  meta:   {kind: mock}
+  source: {kind: mock}
+  lyrics: {kind: mock}
+  cover:  {kind: mock}
+
+asr: {provider: whisper_local}   # M5
+
+budget:
+  per_episode_usd: 2.0   # stage stops with an error naming the step that went over
