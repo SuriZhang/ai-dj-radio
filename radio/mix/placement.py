@@ -167,6 +167,11 @@ def split(block: VoiceBlock, ctx: GapContext) -> Optional[GapLayout]:
         a, b = block.split(k)
         la, lb = over_outro(a, ctx), over_intro(b, ctx)
         if la and lb:
+            # keep the pause the writer asked for between the halves (e.g. [pause:2])
+            a_end = la.voices[0].offset + a.duration  # relative to prev_end
+            b_start = la.gap + lb.voices[0].offset  # next_start = prev_end + gap
+            if b_start - a_end < max(block.gap_s, a.pieces[-1].pause_after):
+                continue
             return GapLayout("split", _edge_gap(ctx), voices=la.voices + lb.voices, ducks=la.ducks + lb.ducks,
                              prev_fade_out=ctx.xfade, next_fade_in=ctx.xfade, note=f"split at piece {k}")
     return None

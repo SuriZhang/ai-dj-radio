@@ -60,7 +60,8 @@ def run(ep: Episode, from_: str | None = None, to: str | None = None) -> dict:
             ep.clear(s.outputs)
             state["stages"].pop(s.id, None)
     for i, s in enumerate(all_stages[: end_i + 1]):
-        done = all(ep.exists(o) for o in s.outputs)
+        # outputs alone aren't proof: a stage can write a file and then fail its own validation
+        done = all(ep.exists(o) for o in s.outputs) and state["stages"].get(s.id, {}).get("status") == "done"
         if done and (i < start_i or not from_):
             continue
         ep.log.info(f"== {s.id} {s.name}")
@@ -68,6 +69,7 @@ def run(ep: Episode, from_: str | None = None, to: str | None = None) -> dict:
         try:
             s.fn(ep)
         except Exception as e:  # noqa: BLE001
+            ep.clear(s.outputs)  # never leave a half-validated output for the next stage to pick up
             state["stages"][s.id] = {"status": "failed", "error": str(e), "sec": round(time.time() - t, 2)}
             _save(state_path, state)
             ep.log.error(traceback.format_exc())

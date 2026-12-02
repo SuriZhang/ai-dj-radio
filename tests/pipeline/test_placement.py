@@ -68,3 +68,16 @@ def test_edges_of_the_show():
     assert cold.strategy == "standalone_bed" and cold.voices[0].offset > 0
     sign = choose(block(8.0, types=("sign_off",)), GapContext(song(20, 180, 200), None, CFG))
     assert sign.strategy == "over_outro"
+
+
+def test_split_keeps_the_requested_pause_between_halves():
+    b = block(13.4, 9.5)
+    b.pieces[0].pause_after = 2.0
+    # both halves fit their slots, but back to back with no room for the 2 s pause -> not a split
+    tight = choose(b, GapContext(song(20, 185, 200), song(11, 180, 200), CFG))
+    assert tight.strategy == "standalone_bed"
+    roomy = choose(b, GapContext(song(20, 185, 200), song(16, 180, 200), CFG))
+    assert roomy.strategy == "split"
+    a_end = roomy.voices[0].offset + roomy.voices[0].block.duration
+    b_start = roomy.gap + roomy.voices[1].offset
+    assert b_start - a_end >= 2.0

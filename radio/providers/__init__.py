@@ -58,7 +58,12 @@ class BoundLLM:
                  max_tokens: int | None = None, context: dict | None = None) -> LLMResult:
         last_err: Exception | None = None
         for entry in self.chain:
-            backend = self.registry._llm_backend(entry["provider"])
+            try:
+                backend = self.registry._llm_backend(entry["provider"])
+            except Exception as e:  # noqa: BLE001 - missing SDK or key: try the next provider in the chain
+                last_err = e
+                self.registry.episode.log.warning(f"[{stage}] {self.role}: cannot start {entry['provider']}: {e}")
+                continue
             opts = dict(entry.get("options", {}))
             opts["role"] = self.role
             opts["context"] = context or {}

@@ -100,3 +100,29 @@ def test_unknown_role_is_a_config_error(tmp_path):
     ep = make_ep(tmp_path, prov)
     with pytest.raises(StageFailed, match="writer"):
         run(ep, to="S5")
+
+
+def test_fallback_used_when_primary_cannot_start(tmp_path):
+    prov = offline_providers()
+    prov["llm"]["roles"]["planner"] = {"provider": "broken", "fallback": ["mock/"]}
+    prov["llm"]["providers"]["broken"] = {"kind": "no_such_kind"}
+    ep = make_ep(tmp_path, prov)
+    run(ep, to="S1")
+    assert ep.exists("plan.json")
+
+
+def test_failed_stage_is_rerun_even_if_it_wrote_output(tmp_path, monkeypatch):
+    ep = make_ep(tmp_path)
+    from radio.stages import s04_brief
+    real = s04_brief.run
+
+    def write_then_fail(e):
+        real(e)
+        raise RuntimeError("validation failed after writing")
+    monkeypatch.setattr(s04_brief, "run", write_then_fail)
+    with pytest.raises(StageFailed):
+        run(ep, to="S4")
+    assert not ep.exists("brief.json")
+    monkeypatch.setattr(s04_brief, "run", real)
+    state = run(ep, to="S4")
+    assert state["stages"]["S4"]["status"] == "done"
