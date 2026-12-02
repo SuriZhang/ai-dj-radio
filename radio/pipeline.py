@@ -64,6 +64,11 @@ def run(ep: Episode, from_: str | None = None, to: str | None = None) -> dict:
         done = all(ep.exists(o) for o in s.outputs) and state["stages"].get(s.id, {}).get("status") == "done"
         if done and (i < start_i or not from_):
             continue
+        # this stage reruns, so everything after it was built from stale inputs: rebuild it too
+        for later in all_stages[i + 1:]:
+            if later.id in state["stages"] or any(ep.exists(o) for o in later.outputs):
+                ep.clear(later.outputs)
+                state["stages"].pop(later.id, None)
         ep.log.info(f"== {s.id} {s.name}")
         t = time.time()
         try:

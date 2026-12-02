@@ -126,3 +126,14 @@ def test_failed_stage_is_rerun_even_if_it_wrote_output(tmp_path, monkeypatch):
     monkeypatch.setattr(s04_brief, "run", real)
     state = run(ep, to="S4")
     assert state["stages"]["S4"]["status"] == "done"
+
+
+def test_rerunning_a_stage_rebuilds_everything_after_it(tmp_path):
+    ep = make_ep(tmp_path)
+    run(ep, to="S5")
+    (ep.p("checks.json")).write_text("{}", encoding="utf-8")  # stale downstream file past --to
+    ep.clear(["cards.json"])  # S3 output gone: S3 reruns, so S4 and S5 must too
+    stamp = ep.p("script.json").stat().st_mtime_ns
+    state = run(ep, to="S5")
+    assert ep.p("script.json").stat().st_mtime_ns != stamp
+    assert not ep.exists("checks.json") and "S6" not in state["stages"]
