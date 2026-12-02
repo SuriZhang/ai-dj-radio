@@ -52,3 +52,14 @@ def test_broken_tts_cache_entries_are_resynthesized(tmp_path):
     assert list(cache.glob("k2.*")) == [] and list((cache / ".partial").glob("*")) == []
     hit, _ = _synthesize_into_cache(MockTTS("mock", {}), "你好", {}, cache, "k3")
     assert _valid_hit(cache, "k3") == hit
+
+
+def test_tts_cache_key_follows_backend_settings():
+    from radio.providers.mock import MockTTS
+    from radio.stages.s07_tts import _backend_identity
+    cfg = {"tts": {"providers": {"fish": {"kind": "fish", "model": "s3-pro", "api_key_env": "FISH_API_KEY",
+                                          "usd_per_1k_chars": 0.015}}}}
+    a = _backend_identity(MockTTS("fish", {}), cfg, "fish")
+    cfg["tts"]["providers"]["fish"]["model"] = "s2.1-pro"
+    b = _backend_identity(MockTTS("fish", {}), cfg, "fish")
+    assert a != b and "FISH_API_KEY" not in a and "0.015" not in a

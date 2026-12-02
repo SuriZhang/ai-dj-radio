@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
 from pathlib import Path
@@ -36,6 +37,14 @@ def chunks_for(text: str, marker_kind: str) -> list[tuple[str, float]]:
         for j, p in enumerate(parts):
             out.append((p, pause if j == len(parts) - 1 else 0.0))
     return [(t, p) for t, p in out if strip_markers(t)]
+
+
+def _backend_identity(backend, cfg: dict, provider: str) -> str:
+    """Everything about the backend that can change the audio (class, default model, url, ...), minus secrets."""
+    pcfg = ((cfg.get("tts") or {}).get("providers") or {}).get(provider, {})
+    safe = {k: v for k, v in pcfg.items()
+            if not any(w in k.lower() for w in ("key", "secret", "token", "price", "usd"))}
+    return f"{type(backend).__name__}:{json.dumps(safe, sort_keys=True, ensure_ascii=False, default=str)}"
 
 
 def _valid_hit(cache: Path, key: str) -> Path | None:
@@ -79,6 +88,7 @@ def run(ep) -> None:
     out_dir = ep.p("tts")
     out_dir.mkdir(exist_ok=True)
     price = ep.providers.tts_price(provider)
+    backend_id = _backend_identity(backend, ep.providers.cfg, provider)
     voices = []
     for seg in script.segments:
         if seg.type == "silence" or not seg.text.strip():
@@ -87,7 +97,7 @@ def run(ep) -> None:
         # chunk the written text first so subtitles show what was written ("2004年"), then normalize for TTS
         for i, (raw, pause_after) in enumerate(chunks_for(seg.text, kind)):
             sent = translate(normalize_for_tts(raw))
-            key = hashlib.md5(f"{provider}:{sorted(voice.items())}:{sent}".encode()).hexdigest()
+            key = hashlib.md5(f"{provider}:{backend_id}:{sorted(voice.items())}:{sent}".encode()).hexdigest()
             hit = _valid_hit(cache, key)
             if hit is None:
                 ep.cost.check(stage="S7", role="tts", provider=provider)
