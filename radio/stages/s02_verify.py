@@ -31,7 +31,8 @@ def verify_track(ep, trk: PlanTrack) -> tuple[VerifiedSong | None, str]:
     cover_dir = ep.library / "cover_cache"
     cover_dir.mkdir(parents=True, exist_ok=True)
     cover = cov.cover(match, cover_dir)
-    analysis = analyze(path, lyrics)
+    is_inst = getattr(lyr, "is_instrumental", None)
+    analysis = analyze(path, lyrics, instrumental=bool(is_inst and is_inst(match.title, match.artist, match.duration)))
     return VerifiedSong(
         id=trk.id, title=match.title, artist=match.artist, album=match.album or trk.album,
         year=match.earliest_year or trk.year, recording_mbid=match.recording_mbid, isrc=match.isrc,

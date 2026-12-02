@@ -95,6 +95,9 @@ class LyricsBackend(Protocol):
 
     def synced(self, title: str, artist: str, duration: Optional[float]) -> list[LyricLine]: ...
 
+    # optional: True only when the source says the track has no vocals (LRCLIB's `instrumental` flag)
+    # def is_instrumental(self, title: str, artist: str, duration: Optional[float]) -> bool: ...
+
 
 class CoverBackend(Protocol):
     name: str

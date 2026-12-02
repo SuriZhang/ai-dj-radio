@@ -72,8 +72,9 @@ class LyricLine(Model):
 
 class SongAnalysis(Model):
     duration: float
-    first_vocal: Optional[float] = None  # seconds; None = instrumental / unknown
+    first_vocal: Optional[float] = None  # seconds; None = unknown (or instrumental, see below)
     last_vocal_end: Optional[float] = None
+    instrumental: bool = False  # confirmed by a source (e.g. lyrics provider), never guessed from None bounds
     lufs: Optional[float] = None
     vocal_source: Literal["lrc", "energy", "none"] = "none"
 

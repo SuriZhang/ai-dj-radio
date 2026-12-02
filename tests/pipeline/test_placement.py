@@ -48,9 +48,15 @@ def test_silence_segment_crossfades():
 
 
 def test_instrumental_neighbours_fall_back_to_standalone():
-    inst = SongAnalysis(duration=200, first_vocal=None, last_vocal_end=None)
+    inst = SongAnalysis(duration=200, instrumental=True)
     lay = choose(block(8.0), GapContext(inst, inst, CFG))
-    assert lay.strategy == "standalone_bed"
+    assert lay.strategy == "standalone_bed" and lay.bed_src == ("next", 0.0, 20.0)
+
+
+def test_unknown_vocal_bounds_never_feed_the_bed():
+    unknown = SongAnalysis(duration=200, first_vocal=None, last_vocal_end=None)  # detection was inconclusive
+    lay = choose(block(8.0), GapContext(unknown, unknown, CFG))
+    assert lay.strategy == "standalone_dry" and lay.bed is None
 
 
 def test_show_config_alone_changes_the_strategy():

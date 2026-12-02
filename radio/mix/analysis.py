@@ -12,10 +12,12 @@ from ..schemas import LyricLine, SongAnalysis
 LAST_LINE_HOLD_S = 4.0  # an LRC line's timestamp is when it starts; assume it lasts ~4 s
 
 
-def analyze(audio_path: Path, lyrics: list[LyricLine]) -> SongAnalysis:
+def analyze(audio_path: Path, lyrics: list[LyricLine], instrumental: bool = False) -> SongAnalysis:
     data = decode(Path(audio_path))
     dur = len(data) / SR
     loud = lufs(data)
+    if instrumental:
+        return SongAnalysis(duration=round(dur, 3), lufs=round(loud, 2), instrumental=True)
     if lyrics:
         lines = [ln for ln in lyrics if ln.text.strip()]
         if lines:

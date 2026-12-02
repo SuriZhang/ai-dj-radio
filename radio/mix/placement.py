@@ -198,7 +198,7 @@ MIN_BED_LOOP_S = 4.0
 def _bed_source(ctx: GapContext) -> Optional[tuple[str, float, float]]:
     """A vocal-free stretch of a neighbouring song to loop under standalone talk, or None."""
     def intro(s):
-        if s.first_vocal is None and s.last_vocal_end is None:  # instrumental
+        if s.instrumental:  # confirmed by a source; unknown bounds are not proof of no vocals
             return 0.0, min(20.0, s.duration)
         return (0.0, s.first_vocal) if s.first_vocal is not None else None
 
