@@ -149,3 +149,15 @@ def test_audio_check_errors_stop_the_pipeline(tmp_path, monkeypatch):
     assert not ep.exists("audio_checks.json") and not ep.exists("episode.mp4")
     assert not ep.exists("publish/manifest.json")
     assert ep.exists("mix/audio_checks.last.json")
+
+
+def test_resumed_episode_over_budget_makes_no_more_paid_calls(tmp_path):
+    prov = offline_providers(budget={"per_episode_usd": 0.5})
+    ep = make_ep(tmp_path, prov)
+    ep.cost.entries.append({"stage": "S1", "role": "planner", "provider": "mock", "model": "", "usd": 1.0,
+                            "units": {}, "cached": False})  # spent in an earlier run
+    ep.cost.save()
+    with pytest.raises(StageFailed) as e:
+        run(ep, to="S1")
+    assert isinstance(e.value.__cause__, BudgetExceeded)
+    assert len(ep.cost.entries) == 1  # the backend was never called

@@ -34,6 +34,12 @@ class CostLedger:
                     f"budget {self.budget} USD exceeded at stage {stage} (role {role}, provider {provider}); "
                     f"total {self.total}")
 
+    def check(self, *, stage: str, role: str, provider: str) -> None:
+        """Call before every paid request: a resumed episode may already be over budget."""
+        if self.budget is not None and self.total > self.budget:
+            raise BudgetExceeded(f"budget {self.budget} USD already spent before stage {stage} "
+                                 f"(role {role}, provider {provider}); total {self.total}")
+
     def summary(self) -> dict:
         by_role: dict[str, float] = {}
         by_stage: dict[str, float] = {}

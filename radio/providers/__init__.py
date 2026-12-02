@@ -68,6 +68,7 @@ class BoundLLM:
             opts["role"] = self.role
             opts["context"] = context or {}
             for attempt in range(int(entry.get("retries", 2)) + 1):
+                self.registry.episode.cost.check(stage=stage, role=self.role, provider=entry["provider"])
                 try:
                     res = backend.complete(system=system, user=user, model=entry.get("model", ""),
                                            max_tokens=max_tokens or int(entry.get("max_tokens", 16000)),

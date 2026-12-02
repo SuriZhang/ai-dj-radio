@@ -90,6 +90,7 @@ def run(ep) -> None:
             key = hashlib.md5(f"{provider}:{sorted(voice.items())}:{sent}".encode()).hexdigest()
             hit = _valid_hit(cache, key)
             if hit is None:
+                ep.cost.check(stage="S7", role="tts", provider=provider)
                 hit, res = _synthesize_into_cache(backend, sent, voice, cache, key)
                 ep.cost.record(stage="S7", role="tts", provider=provider, model=str(voice.get("model", "")),
                                usd=price * res.chars / 1000, units={"chars": res.chars})
