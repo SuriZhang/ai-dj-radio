@@ -64,20 +64,31 @@ def _placeholder_radio(img: Image.Image, box, palette):
     d.rounded_rectangle([x0 + 150, y0 - 40, x0 + 170, y0 + 4], 6, fill=(200, 200, 200, 255))  # antenna
 
 
+def overlay_layout(W: int, H: int) -> dict:
+    """Overlay boxes designed on the 1920x1080 canvas, mapped to the real output size."""
+    kx, ky = W / 1920, H / 1080
+    X = lambda v: int(round(v * kx))  # noqa: E731
+    Y = lambda v: int(round(v * ky))  # noqa: E731
+    S = lambda v: max(2, int(round(v * min(kx, ky))) // 2 * 2)  # noqa: E731 - sizes keep aspect, even
+    return {"wave": (X(1260), Y(325), S(440), S(150)),  # x, y, w, h
+            "now_playing": (X(110), Y(880), S(170)),    # x, y, size
+            "talk_cover": (X(110), Y(560), S(300))}
+
+
 def render_video(vis: Visual, songs: SongsFile, audio: Path, ass_path: Path, out: Path, work: Path,
                  theme_dir: Path | None, scale: float | None = None) -> Path:
     scale = float(scale if scale is not None else os.environ.get("RADIO_VIDEO_SCALE", 1.0))
     W, H = int(vis.resolution[0] * scale) // 2 * 2, int(vis.resolution[1] * scale) // 2 * 2
-    S = lambda v: int(round(v * scale))  # noqa: E731
+    L = overlay_layout(W, H)
     work.mkdir(parents=True, exist_ok=True)
     emblem = (theme_dir / "emblem.png") if theme_dir else None
     bg = make_background(vis.palette, work / "bg.png", (W, H), emblem)
     by_song = {s.id: s for s in songs.songs}
     inputs = ["-loop", "1", "-framerate", str(vis.fps), "-i", str(bg), "-i", str(audio)]
     filters = []
-    filters.append(f"[1:a]showwaves=s={S(440)}x{S(150)}:mode=cline:colors=0xF4EFE6:rate={vis.fps},"
+    filters.append(f"[1:a]showwaves=s={L["wave"][2]}x{L["wave"][3]}:mode=cline:colors=0xF4EFE6:rate={vis.fps},"
                    f"format=rgba[wav]")
-    filters.append(f"[0:v][wav]overlay={S(1260)}:{S(325)}[v0]")
+    filters.append(f"[0:v][wav]overlay={L["wave"][0]}:{L["wave"][1]}[v0]")
     cur, n_in, k = "v0", 2, 0
     cover_events = [e for e in vis.events if e.layer in ("now_playing", "talk_cover") and e.song]
     cover_inputs: dict[str, int] = {}
@@ -91,9 +102,9 @@ def render_video(vis: Visual, songs: SongsFile, audio: Path, ass_path: Path, out
             n_in += 1
         idx = cover_inputs[s.id]
         if e.layer == "now_playing":
-            size, x, y = S(170), S(110), S(880)
+            x, y, size = L["now_playing"]
         else:
-            size, x, y = S(300), S(110), S(560)
+            x, y, size = L["talk_cover"]
         k += 1
         filters.append(f"[{idx}:v]scale={size}:{size}[c{k}]")
         filters.append(f"[{cur}][c{k}]overlay={x}:{y}:enable='between(t,{e.start:.2f},{e.end:.2f})'[v{k}]")

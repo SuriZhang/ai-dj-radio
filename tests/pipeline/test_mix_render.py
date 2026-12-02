@@ -59,3 +59,15 @@ def test_written_pauses_are_not_silence_errors():
     tl = Timeline(sample_rate=44100, duration=30, clips=clips, automation=[], markers=[], placements=[])
     assert unplanned_silences(tl, [(15.0, 19.0)]) == []          # planned gap
     assert unplanned_silences(tl, [(11.0, 14.5)]) == [(11.0, 14.5)]  # a voice clip went quiet
+
+
+def test_video_overlays_follow_the_output_resolution():
+    from radio.visual.render import overlay_layout
+    for W, H in ((1920, 1080), (1280, 720), (960, 540)):
+        L = overlay_layout(W, H)
+        x, y, w, h = L["wave"]
+        assert x + w <= W and y + h <= H
+        for key in ("now_playing", "talk_cover"):
+            cx, cy, size = L[key]
+            assert cx + size <= W and cy + size <= H
+    assert overlay_layout(1280, 720)["wave"][:2] == (840, 217)
