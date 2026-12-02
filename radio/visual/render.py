@@ -22,7 +22,7 @@ def hex_rgb(h: str) -> tuple[int, int, int]:
 
 def make_background(palette: list[str], out: Path, size=(1920, 1080), emblem: Path | None = None,
                     emblem_box=(1180, 250, 1780, 750)) -> Path:
-    W, H = size
+    W, H = 1920, 1080  # always compose on the design canvas, then scale (keeps the layout identical)
     c0 = np.array(hex_rgb(palette[0]), float)
     c1 = np.array(hex_rgb(palette[2] if len(palette) > 2 else palette[-1]), float) * 0.35 + c0 * 0.65
     yy, xx = np.mgrid[0:H, 0:W]
@@ -71,8 +71,7 @@ def render_video(vis: Visual, songs: SongsFile, audio: Path, ass_path: Path, out
     S = lambda v: int(round(v * scale))  # noqa: E731
     work.mkdir(parents=True, exist_ok=True)
     emblem = (theme_dir / "emblem.png") if theme_dir else None
-    bg = make_background(vis.palette, work / "bg.png", (W, H), emblem,
-                         emblem_box=(S(1180), S(250), S(1780), S(750)))
+    bg = make_background(vis.palette, work / "bg.png", (W, H), emblem)
     by_song = {s.id: s for s in songs.songs}
     inputs = ["-loop", "1", "-framerate", str(vis.fps), "-i", str(bg), "-i", str(audio)]
     filters = []
