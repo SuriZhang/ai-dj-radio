@@ -151,7 +151,13 @@ def over_outro(block: VoiceBlock, ctx: GapContext) -> Optional[GapLayout]:
     lead = float(ctx.cfg["outro_lead_s"])
     start = -(ctx.prev.duration - ctx.prev.last_vocal_end) + lead  # relative to prev_end
     duck_a = start - ctx.cfg["duck"]["attack_ms"] / 1000
-    return GapLayout("over_outro", _edge_gap(ctx), voices=[Placed("prev_end", start, block)],
+    gap = _edge_gap(ctx)
+    if ctx.next is not None:
+        # never let the next song's vocals start under the talk: hold the next song back if needed
+        # (unknown first vocal -> assume it sings right away)
+        sing_at = (ctx.next.first_vocal or 0.0) - ctx.margin
+        gap = max(gap, start + block.duration - sing_at)
+    return GapLayout("over_outro", gap, voices=[Placed("prev_end", start, block)],
                      ducks=[Span("prev_end", duck_a, "prev_end", 0.0)],
                      prev_fade_out=ctx.xfade, next_fade_in=ctx.xfade if ctx.next else 0)
 
@@ -169,7 +175,7 @@ def split(block: VoiceBlock, ctx: GapContext) -> Optional[GapLayout]:
         if la and lb:
             # keep the pause the writer asked for between the halves (e.g. [pause:2])
             a_end = la.voices[0].offset + a.duration  # relative to prev_end
-            b_start = la.gap + lb.voices[0].offset  # next_start = prev_end + gap
+            b_start = _edge_gap(ctx) + lb.voices[0].offset  # next_start = prev_end + gap
             if b_start - a_end < max(block.gap_s, a.pieces[-1].pause_after):
                 continue
             return GapLayout("split", _edge_gap(ctx), voices=la.voices + lb.voices, ducks=la.ducks + lb.ducks,

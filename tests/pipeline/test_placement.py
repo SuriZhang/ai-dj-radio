@@ -81,3 +81,12 @@ def test_split_keeps_the_requested_pause_between_halves():
     a_end = roomy.voices[0].offset + roomy.voices[0].block.duration
     b_start = roomy.gap + roomy.voices[1].offset
     assert b_start - a_end >= 2.0
+
+
+def test_outro_talk_never_runs_into_the_next_songs_vocals():
+    # next song sings almost immediately: the join is pushed back instead of overlapping
+    lay = choose(block(13.4, types=("back_announce",)), GapContext(song(20, 185, 200), song(0.5, 180, 200), CFG))
+    assert lay.strategy == "over_outro"
+    voice_end = lay.voices[0].offset + 13.4  # relative to prev_end
+    next_vocal = lay.gap + 0.5
+    assert next_vocal >= voice_end
