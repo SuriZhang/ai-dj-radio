@@ -399,3 +399,17 @@ def test_lrclib_search_prefers_exact_artist(web):
         {"trackName": "Song", "artistName": "Other Band", "duration": 200, "syncedLyrics": "[00:01.00]wrong\n"},
         {"trackName": "Song", "artistName": "Band", "duration": 201, "syncedLyrics": LRC}])])
     assert LRCLibLyrics({}).synced("Song", "Band", 200.0)[0].text == "第一句"
+
+
+def test_lrclib_and_itunes_keep_bracketed_parts_apart(web):
+    web([("lrclib.net/api/search", lambda q: True, 200, [
+        {"trackName": "Song (Part 1)", "artistName": "Band", "duration": 200, "syncedLyrics": "[00:01.00]wrong\n"},
+        {"trackName": "Song (Part 2)", "artistName": "Band", "duration": 201, "syncedLyrics": LRC}]),
+         ("musicbrainz.org", lambda q: True, 200, {"recordings": []}),
+         ("itunes.apple.com/search", lambda q: True, 200, {"results": [
+             {"trackName": "Song (Part 1)", "artistName": "Band", "releaseDate": "1990-01-01", "trackTimeMillis": 1000},
+             {"trackName": "Song (Part 2)", "artistName": "Band", "releaseDate": "2000-01-01",
+              "trackTimeMillis": 200000}]})])
+    assert LRCLibLyrics({}).synced("Song (Part 2)", "Band", 200.0)[0].text == "第一句"
+    m = MusicBrainzMeta({}).lookup(SongRef(title="Song (Part 2)", artist="Band"))
+    assert m.title == "Song (Part 2)" and m.duration == 200.0

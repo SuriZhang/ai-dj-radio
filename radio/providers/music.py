@@ -97,6 +97,11 @@ def to_script(text: str | None, like: str) -> str | None:
     return _TW2SP.convert(text) if _T2S.convert(like) == like else text
 
 
+def same_title(a: str | None, b: str | None) -> bool:
+    """Equal including bracketed qualifiers ("Song (Part 2)" is not "Song (Part 1)")."""
+    return norm(a, keep_brackets=True) == norm(b, keep_brackets=True)
+
+
 def year_of(date: str | None) -> Optional[int]:
     m = re.match(r"(\d{4})", date or "")
     return int(m.group(1)) if m else None
@@ -231,7 +236,7 @@ class MusicBrainzMeta:
         # song identity first: an exact title beats a longer title that only contains it ("Stay" vs "Stay With Me")
         # and bracketed qualifiers count when they match exactly ("Song (Part 2)" over "Song (Part 1)")
         def exact(t):
-            return norm(t, keep_brackets=True) == norm(ref.title, keep_brackets=True)
+            return same_title(t, ref.title)
         def artist_sim(r, credit):
             names = [credit] + [c.get("artist", {}).get("name", "") for c in r.get("artist-credit", [])]
             return max(similar(n, ref.artist) for n in names)
@@ -307,7 +312,8 @@ class MusicBrainzMeta:
         # identity first (title, then artist: "Stay" over "Stay With Me", "Band" over "Other Band"),
         # then the earliest release of that song
         def ident(r):
-            return similar(r.get("trackName"), ref.title), similar(r.get("artistName"), ref.artist)
+            return (similar(r.get("trackName"), ref.title), same_title(r.get("trackName"), ref.title),
+                    similar(r.get("artistName"), ref.artist))
         top = max(ident(r) for r in ok)
         best = min((r for r in ok if ident(r) == top), key=lambda r: r.get("releaseDate") or "9")
         art = best.get("artworkUrl100")
@@ -370,7 +376,8 @@ class LRCLibLyrics:
               and not version_words(h.get("trackName", ""), title, artist)  # album names ("Live Through This") don't count
               and similar(h.get("artistName"), artist) >= 0.8
               and (not duration or not h.get("duration") or abs(h["duration"] - duration) <= self.max_dur_diff)]
-        ok.sort(key=lambda h: (-similar(h.get("trackName"), title), -similar(h.get("artistName"), artist),
+        ok.sort(key=lambda h: (-similar(h.get("trackName"), title), not same_title(h.get("trackName"), title),
+                               -similar(h.get("artistName"), artist),
                                not h.get("syncedLyrics"), abs((h.get("duration") or 0) - (duration or 0))))
         return ok[0] if ok else None
 
