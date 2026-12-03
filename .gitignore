@@ -75,3 +75,8 @@ local_settings.py
 db.sqlite3 
 
 interview.txt
+# radio/ pipeline
+/episodes/
+/library/
+/config/providers.yaml
+*.premaster.f32

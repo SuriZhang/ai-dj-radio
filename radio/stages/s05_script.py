@@ -1,0 +1,53 @@
+"""S5 script: writer role + ai-radio-host skill -> script.json (segments with card_refs)."""
+from __future__ import annotations
+
+import json
+
+from ..prompts import FALLBACK_WRITER, system_prompt
+from ..schemas import Brief, Plan, Script, SongsFile
+
+
+def context(ep) -> dict:
+    plan = ep.read("plan.json", Plan)
+    songs = ep.read("songs.json", SongsFile).songs
+    brief = ep.read("brief.json", Brief)
+    return {
+        "plan": plan.model_dump(),
+        "songs": [{"id": s.id, "title": s.title, "artist": s.artist, "album": s.album, "year": s.year,
+                   "first_vocal": s.analysis.first_vocal} for s in songs],
+        "brief": {k: [i.model_dump() for i in v] for k, v in brief.items_by_track.items()},
+    }
+
+
+def write_segments(ep, ctx: dict, only: list[str] | None = None, feedback: dict | None = None) -> Script:
+    system, ver = system_prompt("ai-radio-host", FALLBACK_WRITER, ep.show.persona)
+    user = ("# 本期策划\n" + json.dumps(ctx["plan"], ensure_ascii=False, indent=1) +
+            "\n\n# 核实过的歌单\n" + json.dumps(ctx["songs"], ensure_ascii=False, indent=1) +
+            "\n\n# 资料卡（只能用这里的事实，引用时写进 card_refs）\n" + json.dumps(ctx["brief"], ensure_ascii=False, indent=1))
+    if only:
+        user += "\n\n# 只重写这些段，其他段不要输出\n" + json.dumps(only)
+    if feedback:
+        user += "\n\n# 上一版没通过的检查\n" + json.dumps(feedback, ensure_ascii=False, indent=1)
+    ctx2 = dict(ctx, only_segments=only or [])
+    return ep.providers.llm("writer").complete_json(system, user, Script, stage="S5", context=ctx2)
+
+
+def run(ep) -> None:
+    ctx = context(ep)
+    script = write_segments(ep, ctx)
+    plan_ids = [s["id"] for s in ctx["plan"]["segments"]]
+    got = {s.id: s for s in script.segments}
+    missing = [i for i in plan_ids if i not in got]
+    if missing:
+        raise ValueError(f"writer skipped planned segments: {missing}")
+    # keep plan order and plan geometry (writer may not move segments)
+    plan_by_id = {s["id"]: s for s in ctx["plan"]["segments"]}
+    ordered = []
+    for sid in plan_ids:
+        seg = got[sid]
+        p = plan_by_id[sid]
+        seg.after_track, seg.before_track, seg.type = p["after_track"], p["before_track"], p["type"]
+        seg.section = seg.section or p.get("section")
+        seg.target_sec = seg.target_sec or p.get("target_sec")
+        ordered.append(seg)
+    ep.write("script.json", Script(segments=ordered))
