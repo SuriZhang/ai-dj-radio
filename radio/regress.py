@@ -98,13 +98,15 @@ class _Run:
 
 def run_regression(providers_cfg: dict, *, cases: list[str] | None = None, samples: int = 1,
                    out_dir: Path | None = None, seed: int | None = None) -> dict:
+    if not 1 <= samples < len(string.ascii_uppercase):  # one blind label per version, reference included
+        raise ValueError(f"samples must be 1–{len(string.ascii_uppercase) - 1}, got {samples}")
     selected = list_cases(cases)  # unknown names fail here, before anything is written or spent
     _, ver = skill_text("ai-radio-host")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     out = Path(out_dir) if out_dir else RUNS_DIR / f"{ver}-{stamp}"
     out.mkdir(parents=True, exist_ok=True)
     budget = (providers_cfg.get("budget") or {}).get("regression_usd")
-    run = _Run(out, float(budget) if budget else None)
+    run = _Run(out, float(budget) if budget is not None else None)
     providers = Providers(providers_cfg, run)
     rng = random.Random(seed)
     writer, judge = providers.llm("writer"), providers.llm("judge")

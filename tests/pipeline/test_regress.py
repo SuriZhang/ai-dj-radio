@@ -60,3 +60,30 @@ def test_incomplete_judge_ranking_is_retried_then_rejected():
     assert "每个都排进去" in j.users[1]
     with pytest.raises(InvalidRanking):
         _judge(Judge([["B", "Z"], ["B"]]), "s", "u", "R1", "listener", ["A", "B"])
+
+
+def test_sample_count_must_fit_the_blind_labels(tmp_path):
+    import pytest
+    cfg = load_yaml(REPO_ROOT / "config" / "providers.offline.yaml")
+    for n in (0, 26):
+        with pytest.raises(ValueError, match="samples"):
+            run_regression(cfg, cases=["R5"], samples=n, out_dir=tmp_path / "run")
+    assert not (tmp_path / "run").exists()
+
+
+def test_zero_regression_budget_is_a_real_cap(tmp_path, monkeypatch):
+    import radio.regress as rg
+    seen = {}
+    real = rg._Run
+
+    def spy(out, budget):
+        seen["budget"] = budget
+        return real(out, budget)
+
+    monkeypatch.setattr(rg, "_Run", spy)
+    cfg = dict(load_yaml(REPO_ROOT / "config" / "providers.offline.yaml"), budget={"regression_usd": 0})
+    try:
+        rg.run_regression(cfg, cases=["R5"], out_dir=tmp_path / "run", seed=1)
+    except Exception:
+        pass  # a zero cap may stop the run; only the cap value matters here
+    assert seen["budget"] == 0.0
