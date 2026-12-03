@@ -238,3 +238,39 @@ def test_year_ignores_bootleg_and_compilation_dates(web):
     orig["first-release-date"] = "1990"
     web([("musicbrainz.org", lambda q: True, 200, {"count": 1, "recordings": [orig]})])
     assert MusicBrainzMeta({}).lookup(SongRef(title="Song", artist="Band")).earliest_year == 1995
+
+
+def test_candidate_needs_identity_before_channel_bonus():
+    ref = SongRef(title="旅行的意义", artist="陈绮贞")
+    wrong_song = AudioCandidate("u1", "完全不同的歌", "陳綺貞 - Topic", 254.0)
+    wrong_artist = AudioCandidate("u2", "旅行的意義", "某歌手 - Topic", 254.0)
+    label = AudioCandidate("u3", "Some Other Song", "Big Records", 254.0)
+    right = AudioCandidate("u4", "旅行的意義", "陳綺貞 - Topic", 254.0)
+    s = {c.url: score_candidate(c, ref, 254.0) for c in (wrong_song, wrong_artist, label, right)}
+    assert s["u1"] == s["u2"] == s["u3"] == -100 and s["u4"] > 3
+
+
+def test_download_cache_ignores_partial_files(tmp_path, monkeypatch):
+    import hashlib
+    import sys
+    import types
+    cand = AudioCandidate("https://www.youtube.com/watch?v=a", "t", "c", 1.0)
+    key = hashlib.md5(cand.url.encode()).hexdigest()[:16]
+    (tmp_path / f"{key}.webm.part").write_bytes(b"half")
+    (tmp_path / f"{key}.webm.ytdl").write_bytes(b"x")
+    calls = []
+
+    class FakeYDL:
+        def __init__(self, opts): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def extract_info(self, url, download):
+            calls.append(url)
+            (tmp_path / f"{key}.webm").write_bytes(b"full")
+            return {}
+        def prepare_filename(self, info): return str(tmp_path / f"{key}.webm")
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", types.SimpleNamespace(YoutubeDL=FakeYDL))
+    src = YtDlpSource({})
+    assert src.download(cand, tmp_path).name == f"{key}.webm" and len(calls) == 1
+    assert src.download(cand, tmp_path).read_bytes() == b"full" and len(calls) == 1  # cache hit now

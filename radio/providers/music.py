@@ -425,7 +425,7 @@ class YtDlpSource:
     def download(self, cand: AudioCandidate, out_dir: Path) -> Path:
         import yt_dlp
         key = hashlib.md5(cand.url.encode()).hexdigest()[:16]
-        hit = next(iter(Path(out_dir).glob(key + ".*")), None)
+        hit = _finished_download(Path(out_dir), key)
         if hit:
             return hit
         opts = self._opts(format="bestaudio/best", outtmpl=str(Path(out_dir) / f"{key}.%(ext)s"))
@@ -433,8 +433,22 @@ class YtDlpSource:
             info = ydl.extract_info(cand.url, download=True)
             path = Path(ydl.prepare_filename(info))
         if not path.exists():
-            path = next(iter(Path(out_dir).glob(key + ".*")))
+            path = _finished_download(Path(out_dir), key)
+            if path is None:
+                raise RuntimeError(f"yt-dlp left no finished file for {cand.url}")
         return path
+
+
+_PARTIAL_SUFFIXES = {".part", ".ytdl", ".temp", ".tmp"}
+
+
+def _finished_download(out_dir: Path, key: str) -> Optional[Path]:
+    """A completed media file for this key, ignoring yt-dlp's partial/temp files from an interrupted run."""
+    for p in sorted(out_dir.glob(key + ".*")):
+        if any(suf in _PARTIAL_SUFFIXES for suf in p.suffixes) or p.stat().st_size == 0:
+            continue
+        return p
+    return None
 
 
 def score_candidate(c: AudioCandidate, ref: SongRef, expected: Optional[float]) -> float:
@@ -447,14 +461,22 @@ def score_candidate(c: AudioCandidate, ref: SongRef, expected: Optional[float]) 
         s += 2.0 - diff / 2.5
     if version_words(c.title, ref.title):
         return -100.0
-    ch = norm(c.channel)
-    if c.channel.endswith("- Topic"):
-        s += 2.0  # YouTube Music auto-generated upload of the released recording
-    elif norm(ref.artist) and norm(ref.artist) in ch:
+    # Identity first: the upload must name the song, or no channel bonus can make up for it.
+    title_sim = similar(c.title, ref.title)
+    if title_sim < 0.8:
+        return -100.0
+    channel = c.channel or ""
+    artist = norm(ref.artist)
+    if channel.endswith("- Topic"):
+        # Auto-generated upload of a released recording, but only if it is this artist's.
+        if similar(channel[: -len("- Topic")], ref.artist) < 0.8:
+            return -100.0
+        s += 2.0
+    elif artist and artist in norm(channel):
         s += 1.5  # the artist's own channel
-    elif any(w in (c.channel or "").lower() for w in ("vevo", "official", "官方", "records", "music")):
-        s += 0.7
-    if similar(c.title, ref.title) >= 0.8:
+    elif any(w in channel.lower() for w in ("vevo", "official", "官方", "records", "music")):
+        s += 0.7 if artist and artist in norm(c.title) else 0.0
+    if title_sim == 1.0:
         s += 0.5
     if re.search(r"\bmv\b|music video", c.title.lower()):
         s -= 0.8  # MV edits often add intros/outros
