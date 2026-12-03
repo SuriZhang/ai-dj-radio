@@ -48,6 +48,10 @@ def _load(path: str):
     return getattr(importlib.import_module(mod), cls)
 
 
+class IncompleteOutput(RuntimeError):
+    """The model stopped at max_tokens or returned no text."""
+
+
 class ProviderError(RuntimeError):
     pass
 
@@ -76,16 +80,28 @@ class BoundLLM:
             opts = dict(entry.get("options", {}))
             opts["role"] = self.role
             opts["context"] = context or {}
+            limit = max_tokens or int(entry.get("max_tokens", 16000))
+            cap = int(entry.get("max_tokens_cap", max(limit, 64000)))
             for attempt in range(int(entry.get("retries", 2)) + 1):
                 self.registry.episode.cost.check(stage=stage, role=self.role, provider=entry["provider"])
                 try:
                     res = backend.complete(system=system, user=user, model=entry.get("model", ""),
-                                           max_tokens=max_tokens or int(entry.get("max_tokens", 16000)),
-                                           json_mode=json_mode, options=opts)
+                                           max_tokens=limit, json_mode=json_mode, options=opts)
                     self._record(stage, entry, res)
+                    if res.truncated or not res.text.strip():
+                        # a cut-off or empty reply is never usable; give the next attempt more room
+                        grown = min(limit * 2, cap)
+                        raise IncompleteOutput(
+                            f"{'cut off' if res.truncated else 'empty reply'} at max_tokens={limit}"
+                            + (f"; retrying with {grown}" if grown > limit else ""))
                     return res
                 except BudgetExceeded:
                     raise
+                except IncompleteOutput as e:
+                    last_err = e
+                    limit = min(limit * 2, cap)
+                    self.registry.episode.log.warning(
+                        f"[{stage}] {self.role} via {entry['provider']} attempt {attempt + 1}: {e}")
                 except Exception as e:  # noqa: BLE001 - provider SDKs raise many types
                     last_err = e
                     self.registry.episode.log.warning(

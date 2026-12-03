@@ -87,3 +87,35 @@ def test_zero_regression_budget_is_a_real_cap(tmp_path, monkeypatch):
     except Exception:
         pass  # a zero cap may stop the run; only the cap value matters here
     assert seen["budget"] == 0.0
+
+
+def test_writer_modes_are_compared_in_one_blind_ranking(tmp_path):
+    cfg = load_yaml(REPO_ROOT / "config" / "providers.offline.yaml")
+    res = run_regression(cfg, cases=["R5"], out_dir=tmp_path / "run", seed=2, modes=["whole", "batch2"])
+    key = json.loads((tmp_path / "run" / "blind-key.json").read_text(encoding="utf-8"))
+    assert set(key["R5"].values()) == {"reference", "whole-1", "batch2-1"}
+    batched = (tmp_path / "run" / "R5-batch2-1.md").read_text(encoding="utf-8")
+    assert report(batched)["segments"] == 4 and "全文完" not in batched  # two calls, two segments each
+    assert set(res["modes"]) == {"whole", "batch2"} and res["modes"]["batch2"]["failures"] == 0
+    assert "写法对比" in (tmp_path / "run" / "RESULTS.md").read_text(encoding="utf-8")
+
+
+def test_unknown_writer_mode_is_rejected(tmp_path):
+    import pytest
+    cfg = load_yaml(REPO_ROOT / "config" / "providers.offline.yaml")
+    with pytest.raises(ValueError, match="writer mode"):
+        run_regression(cfg, cases=["R5"], out_dir=tmp_path / "run", modes=["halves"])
+
+
+def test_failed_samples_still_count_in_mode_cost(tmp_path, monkeypatch):
+    import radio.providers.mock as mock
+    orig = mock.MockLLM._writer
+
+    def writer(self, ctx):
+        return "没有分段" if ctx.get("mode") == "whole" else orig(self, ctx)
+
+    monkeypatch.setattr(mock.MockLLM, "_writer", writer)
+    cfg = load_yaml(REPO_ROOT / "config" / "providers.offline.yaml")
+    res = run_regression(cfg, cases=["R5"], out_dir=tmp_path / "run", seed=2, modes=["whole", "batch2"])
+    assert res["modes"]["whole"]["failures"] == 1
+    assert res["cases"]["R5"]["writer_costs"]["whole-1"] == res["modes"]["whole"]["writer_cost_usd"]

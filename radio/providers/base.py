@@ -16,6 +16,7 @@ class LLMResult:
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     model: str = ""
+    truncated: bool = False  # the reply hit max_tokens (reasoning models can spend all of it thinking)
 
 
 class LLMBackend(Protocol):

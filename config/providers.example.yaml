@@ -14,6 +14,9 @@ llm:
     checker:    {provider: qwen,      model: qwen-plus}
     translator: {provider: deepseek,  model: deepseek-chat}
     judge:      {provider: anthropic, model: claude-opus-5-5, options: {effort: high}}   # `radio regress` only
+    # max_tokens (default 16000) includes the thinking of reasoning models (deepseek-reasoner, v4-pro ...):
+    # give writer/planner/judge 32000 there. A cut-off or empty reply is retried with twice the room,
+    # up to max_tokens_cap (default 64000).
     # structured: two_step on planner/writer = write in the skill's own Markdown, extractor converts to JSON
   providers:
     anthropic:

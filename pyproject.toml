@@ -3,6 +3,9 @@ name = "ai-dj-radio"
 version = "0.2.0"
 requires-python = ">=3.11"
 
+[tool.setuptools.packages.find]
+include = ["radio*"]   # editable install only (pip install -e .): skills/, config/, shows/, regression/ are read from the checkout
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests/pipeline"]

@@ -69,6 +69,10 @@ class MockLLM:
                 "sections": sections, "tracks": tracks, "segments": segs, "claims_to_verify": []}
 
     def _writer(self, ctx: dict):
+        if "case" in ctx and "batch_from" in ctx:  # batched regress: two segments a call, four in all
+            k = ctx["batch_from"]
+            out = "".join(f"【第{i}段｜分批】\n这是 {ctx['case']} 分批写的第 {i} 段。\n\n" for i in range(k, k + 2))
+            return out + ("【全文完】" if k + 1 >= 4 else "")
         if "case" in ctx:  # `radio regress`: free text in the skill's own layout
             return (f"【第1段｜开场｜无 → 第一首】\n这里是回归测试 {ctx['case']} 的第 {ctx.get('sample', 0) + 1} 份。\n\n"
                     "【第2段｜第一首 → 第二首】\n刚才那首歌放完了。下一首。\n")
