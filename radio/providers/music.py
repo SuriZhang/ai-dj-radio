@@ -304,10 +304,12 @@ class MusicBrainzMeta:
               and not version_words(r.get("trackName", ""), ref.title, ref.artist)]
         if not ok:
             return None
-        # identity first ("Stay" over "Stay With Me"), then the earliest release of that song
-        top = max(similar(r.get("trackName"), ref.title) for r in ok)
-        best = min((r for r in ok if similar(r.get("trackName"), ref.title) == top),
-                   key=lambda r: r.get("releaseDate") or "9")
+        # identity first (title, then artist: "Stay" over "Stay With Me", "Band" over "Other Band"),
+        # then the earliest release of that song
+        def ident(r):
+            return similar(r.get("trackName"), ref.title), similar(r.get("artistName"), ref.artist)
+        top = max(ident(r) for r in ok)
+        best = min((r for r in ok if ident(r) == top), key=lambda r: r.get("releaseDate") or "9")
         art = best.get("artworkUrl100")
         return MetaMatch(
             # same naming rule as MusicBrainz: keep the request's form, else convert to the request's script

@@ -382,3 +382,13 @@ def test_musicbrainz_exact_artist_beats_higher_api_score(web):
     web([("musicbrainz.org/ws/2/recording", lambda q: True, 200, mb)])
     m = MusicBrainzMeta({}).lookup(SongRef(title="Song", artist="Band"))
     assert m.recording_mbid == "b" and m.artist == "Band" and m.duration == 200.0
+
+
+def test_itunes_prefers_exact_artist_over_older_release(web):
+    itunes = {"results": [
+        {"trackName": "Song", "artistName": "Other Band", "releaseDate": "1990-01-01T00:00:00Z", "trackTimeMillis": 300000},
+        {"trackName": "Song", "artistName": "Band", "releaseDate": "2000-01-01T00:00:00Z", "trackTimeMillis": 200000}]}
+    web([("musicbrainz.org", lambda q: True, 200, {"recordings": []}),
+         ("itunes.apple.com/search", lambda q: True, 200, itunes)])
+    m = MusicBrainzMeta({}).lookup(SongRef(title="Song", artist="Band"))
+    assert m.artist == "Band" and m.earliest_year == 2000 and m.duration == 200.0
