@@ -309,3 +309,11 @@ def test_lrclib_search_skips_instrumental_versions(web):
     lib = LRCLibLyrics({})
     assert not lib.is_instrumental("Stay", "Band", 200.0)
     assert lib.synced("Stay", "Band", 200.0)
+
+
+def test_musicbrainz_skips_recordings_released_only_on_live_albums(web):
+    mb = {"recordings": [rec("r-live", "Song", "Band", 300000, "1999-01-01", "Live at X", secondary=["Live"]),
+                         rec("r-studio", "Song", "Band", 240000, "2001-01-01", "Studio", score=90)]}
+    web([("musicbrainz.org/ws/2/recording", lambda q: True, 200, mb)])
+    m = MusicBrainzMeta({}).lookup(SongRef(title="Song", artist="Band"))
+    assert m.recording_mbid == "r-studio" and m.duration == 240.0 and m.earliest_year == 2001

@@ -207,6 +207,9 @@ class MusicBrainzMeta:
                 continue
             if version_words(f"{r.get('title', '')} {r.get('disambiguation', '')}", ref.title, ref.artist):
                 continue  # live / remix / cover recordings are other versions, not the song
+            rels = r.get("releases") or []
+            if rels and all("Live" in ((rel.get("release-group") or {}).get("secondary-types") or []) for rel in rels):
+                continue  # only ever released on live albums: a live recording even if its title doesn't say so
             score = s_title + s_artist + float(r.get("score", 0)) / 200
             if ref.album and any(similar(rel.get("title"), ref.album) >= 0.8 for rel in r.get("releases", [])):
                 score += 0.3
