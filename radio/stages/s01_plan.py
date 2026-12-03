@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import json
 
-from ..prompts import FALLBACK_PLANNER, system_prompt
+from ..prompts import FALLBACK_PLANNER
+from ..structured import generate
 from ..schemas import EpisodeInput, Plan, SegmentPlan
 
 
 def _call(ep, inp: EpisodeInput, exclude: list[dict] | None = None, previous: Plan | None = None) -> Plan:
-    system, ver = system_prompt("radio-show-planner", FALLBACK_PLANNER, ep.show.persona)
     user = ("# 本期输入\n" + inp.model_dump_json(indent=2) +
             "\n\n# 要求\n输出 plan.json：tracks 按播放顺序；segments 覆盖每一个空隙："
             "第一首歌前一段 cold_open（before_track=0），每两首歌之间一段（after_track=i, before_track=i+1），"
@@ -16,10 +16,10 @@ def _call(ep, inp: EpisodeInput, exclude: list[dict] | None = None, previous: Pl
     if exclude:
         user += ("\n\n# 这些歌核实没通过，换掉它们，其余尽量不动\n" + json.dumps(exclude, ensure_ascii=False) +
                  "\n\n# 上一版计划\n" + (previous.model_dump_json(indent=2) if previous else ""))
-    plan = ep.providers.llm("planner").complete_json(
-        system, user, Plan, stage="S1",
-        context={"input": inp.model_dump(), "exclude": exclude or [],
-                 "previous": previous.model_dump() if previous else None})
+    plan, ver = generate(
+        ep, role="planner", skill="radio-show-planner", fallback=FALLBACK_PLANNER, user=user, model_cls=Plan,
+        stage="S1", context={"input": inp.model_dump(), "exclude": exclude or [],
+                             "previous": previous.model_dump() if previous else None})
     plan.skill_version = ver  # recorded per episode (extra field)
     return plan
 
