@@ -25,9 +25,9 @@ from pydantic import Field
 from .config import REPO_ROOT
 from .cost import CostLedger
 from .prompts import skill_text, system_prompt
-from .providers import Providers
+from .providers import ProviderError, Providers
 from .schemas import Model
-from .text.metrics import report
+from .text.metrics import report, split_segments
 
 CASES_DIR = REPO_ROOT / "regression" / "cases"
 RUNS_DIR = REPO_ROOT / "regression" / "runs"
@@ -119,12 +119,25 @@ def run_regression(providers_cfg: dict, *, cases: list[str] | None = None, sampl
         persona = (case / "persona.md").read_text(encoding="utf-8") if (case / "persona.md").exists() else ""
         w_system, _ = system_prompt("ai-radio-host", "", persona, pipeline=False)
         versions = {"reference": (case / "reference.md").read_text(encoding="utf-8")}
+        failed = []
         for k in range(samples):
-            text = writer.complete(w_system, inputs, stage=f"regress:{case.name}",
-                                   context={"case": case.name, "inputs": inputs, "sample": k}).text
+            try:
+                text = writer.complete(w_system, inputs, stage=f"regress:{case.name}",
+                                       context={"case": case.name, "inputs": inputs, "sample": k}).text
+            except ProviderError as e:  # e.g. every attempt was cut off at max_tokens
+                failed.append(f"new{k + 1}: {e}")
+                continue
             (out / f"{case.name}-{k + 1}.md").write_text(text, encoding="utf-8")
+            if not split_segments(text):
+                failed.append(f"new{k + 1}: no 【第N段】 segments in the reply")
+                continue
             versions[f"new{k + 1}"] = text
         metrics = {name: report(text) for name, text in versions.items()}
+        if failed:
+            # a broken sample says nothing about the skill; report it instead of letting the judge veto it
+            results["cases"][case.name] = {"error": failed, "worse_than_reference": False,
+                                           "metrics": {n: _short(m) for n, m in metrics.items()}}
+            continue
 
         names = list(versions)
         rng.shuffle(names)
@@ -142,17 +155,21 @@ def run_regression(providers_cfg: dict, *, cases: list[str] | None = None, sampl
         worse = all(all(r.index(n) > r.index("reference") for n in names if n != "reference")
                     for r in verdicts.values())
         results["cases"][case.name] = {"rankings": verdicts, "worse_than_reference": worse,
-                                       "metrics": {n: {k: m[k] for k in ("segments", "chars", "mean_sec",
-                                                                         "markers", "repeated_6grams")}
-                                                   for n, m in metrics.items()}}
+                                       "metrics": {n: _short(m) for n, m in metrics.items()}}
 
     (out / "blind-key.json").write_text(json.dumps(blind, ensure_ascii=False, indent=1), encoding="utf-8")
-    results["passed"] = not any(c["worse_than_reference"] for c in results["cases"].values())
+    results["errors"] = [n for n, c in results["cases"].items() if c.get("error")]
+    results["passed"] = not results["errors"] and not any(c["worse_than_reference"]
+                                                          for c in results["cases"].values())
     results["cost_usd"] = run.cost.total
     (out / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "RESULTS.md").write_text(_results_md(results), encoding="utf-8")
     results["out"] = str(out)
     return results
+
+
+def _short(m: dict) -> dict:
+    return {k: m[k] for k in ("segments", "chars", "mean_sec", "markers", "repeated_6grams")}
 
 
 def _results_md(r: dict) -> str:
@@ -161,6 +178,9 @@ def _results_md(r: dict) -> str:
              "盲评标签见 blind-key.json，评审原文见 <用例>-listener.json / -director.json。", "",
              "| 用例 | 听众 | 总监 | 比参考差 |", "|---|---|---|---|"]
     for name, c in r["cases"].items():
+        if c.get("error"):
+            lines.append(f"| {name} | 没评（新稿生成失败：{'；'.join(c['error'])}） | | |")
+            continue
         lines.append(f"| {name} | {' > '.join(c['rankings']['listener'])} | {' > '.join(c['rankings']['director'])} "
                      f"| {'是' if c['worse_than_reference'] else '否'} |")
     lines += ["", f"结论：{'通过' if r['passed'] else '没通过'}（每个用例至少有一份新稿在一个视角不输给参考）。", "",

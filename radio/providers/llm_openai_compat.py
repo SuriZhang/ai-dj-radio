@@ -34,7 +34,8 @@ class OpenAICompatLLM:
         details = getattr(u, "prompt_tokens_details", None)
         if details is not None:
             cached = getattr(details, "cached_tokens", 0) or 0
-        return LLMResult(text=resp.choices[0].message.content or "",
+        choice = resp.choices[0]
+        return LLMResult(text=choice.message.content or "", truncated=choice.finish_reason == "length",
                          input_tokens=(u.prompt_tokens - cached) if u else 0,
                          output_tokens=u.completion_tokens if u else 0,
                          cache_read_tokens=cached, model=resp.model)

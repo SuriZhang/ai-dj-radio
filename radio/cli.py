@@ -136,8 +136,11 @@ def main(argv=None) -> None:
             print(f"regress failed: {e}", file=sys.stderr)
             sys.exit(2)
         print(Path(res["out"]) / "RESULTS.md")
-        print(("PASSED" if res["passed"] else "WORSE than reference on: " + ", ".join(
-            k for k, c in res["cases"].items() if c["worse_than_reference"])) + f"  ({res['cost_usd']:.2f} USD)")
+        worse = [k for k, c in res["cases"].items() if c["worse_than_reference"]]
+        verdict = ("PASSED" if res["passed"] else "; ".join(
+            x for x in (worse and "WORSE than reference on: " + ", ".join(worse),
+                        res["errors"] and "NO VALID SAMPLE for: " + ", ".join(res["errors"])) if x))
+        print(f"{verdict}  ({res['cost_usd']:.2f} USD)")
         sys.exit(0 if res["passed"] else 1)
     if a.cmd == "new":
         cmd_new(a)

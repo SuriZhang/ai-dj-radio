@@ -36,7 +36,7 @@ class AnthropicLLM:
             raise RuntimeError(f"model refused: {getattr(msg, 'stop_details', None)}")
         text = "".join(b.text for b in msg.content if b.type == "text")
         u = msg.usage
-        return LLMResult(text=text, input_tokens=u.input_tokens, output_tokens=u.output_tokens,
+        return LLMResult(text=text, truncated=msg.stop_reason == "max_tokens", input_tokens=u.input_tokens, output_tokens=u.output_tokens,
                          cache_read_tokens=getattr(u, "cache_read_input_tokens", 0) or 0,
                          cache_write_tokens=getattr(u, "cache_creation_input_tokens", 0) or 0,
                          model=msg.model)

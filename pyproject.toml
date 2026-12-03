@@ -3,6 +3,9 @@ name = "ai-dj-radio"
 version = "0.2.0"
 requires-python = ">=3.11"
 
+[tool.setuptools.packages.find]
+include = ["radio*"]   # the repo root also holds data/, demo/, backend/ ... which are not packages to install
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests/pipeline"]
