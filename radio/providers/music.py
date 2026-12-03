@@ -351,8 +351,9 @@ def is_credit_line(text: str, title: str = "", artist: str = "") -> bool:
     t = _T2S.convert(text) if _T2S else text
     if CREDIT.match(t):
         return True
-    n = norm(text)
-    return bool(n) and bool(norm(title)) and norm(title) in n and bool(norm(artist)) and norm(artist) in n
+    # a header line is just "artist - title" (either order); a sung line that merely contains both is lyrics
+    n, ti, ar = norm(text), norm(title), norm(artist)
+    return bool(n and ti and ar) and n in (ar + ti, ti + ar)
 
 
 class LRCLibLyrics:

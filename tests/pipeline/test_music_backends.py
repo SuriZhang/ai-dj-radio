@@ -420,3 +420,10 @@ def test_audio_candidate_keeps_bracketed_qualifier():
     p1 = AudioCandidate("u1", "Song (Part 1)", "Band - Topic", 200.0)
     p2 = AudioCandidate("u2", "Song (Part 2)", "Band - Topic", 201.0)
     assert score_candidate(p1, ref, 200.0) == -100 and score_candidate(p2, ref, 200.0) > 3
+
+
+def test_credit_line_needs_header_shape():
+    from radio.providers.music import is_credit_line
+    assert is_credit_line("陳綺貞 - 旅行的意義", "旅行的意义", "陈绮贞")
+    assert is_credit_line("作词：陈绮贞")
+    assert not is_credit_line("Bad company, I can't deny", "Bad Company", "Bad Company")
