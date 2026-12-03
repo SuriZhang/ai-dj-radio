@@ -56,7 +56,8 @@ def test_musicbrainz_locks_identity_and_earliest_studio_year(web):
     m = MusicBrainzMeta({}).lookup(SongRef(title="旅行的意义", artist="陈绮贞"))  # simplified in, traditional in MB
     assert m.source == "musicbrainz" and m.recording_mbid == "r-orig"
     assert m.earliest_year == 2004  # the 2002 live recording is another version, not the song's first release
-    assert m.album == "華麗的冒險" and m.duration == 254.0 and m.release_group_mbid == "rg-r-orig"
+    assert m.album == "华丽的冒险" and m.duration == 254.0 and m.release_group_mbid == "rg-r-orig"
+    assert (m.title, m.artist) == ("旅行的意义", "陈绮贞")  # asked in simplified, answered in simplified
     assert len(fake.calls) == 2  # simplified query found nothing, traditional retry did
 
 
@@ -150,3 +151,37 @@ def test_http_answers_are_cached_on_disk(web, tmp_path):
 def test_norm_matches_scripts_and_punctuation():
     assert norm("陳綺貞") == norm("陈绮贞")
     assert norm("Ocean Avenue (Remastered)") == norm("ocean avenue")
+
+
+def test_album_is_the_original_not_a_compilation_or_romanized_title(web):
+    recs = {"recordings": [
+        rec("a", "晴天", "周杰倫", 269000, "2003-07-31", "Yeh, Hwei-Mei"),
+        rec("b", "晴天", "周杰倫", 269000, "2003-07-31", "葉惠美"),
+        rec("c", "晴天", "周杰倫", 270000, "2001-01-01", "Best of", secondary=["Compilation"]),
+    ]}
+    web([("musicbrainz.org", lambda q: True, 200, recs)])
+    m = MusicBrainzMeta({}).lookup(SongRef(title="晴天", artist="周杰伦"))
+    assert m.album == "叶惠美"
+
+
+def test_musicbrainz_503_is_retried(monkeypatch):
+    import radio.providers.music as mus
+
+    class R:
+        def __init__(self, code):
+            self.status_code, self.headers, self.content = code, {"Retry-After": "0"}, b""
+
+        def json(self):
+            return {"recordings": []}
+    answers = iter([R(503), R(503), R(200)])
+    monkeypatch.setattr(mus.requests, "get", lambda *a, **k: next(answers))
+    monkeypatch.setattr(mus.time, "sleep", lambda s: None)
+    assert Http(None).fetch("https://musicbrainz.org/ws/2/recording?q=x") == (200, {"recordings": []})
+
+
+def test_lrc_credit_lines_are_not_vocals(web):
+    lrc = "[00:00.18]周杰倫 - 晴天\n[00:00.50]詞：周杰倫\n[00:01.00]作曲 : 周杰倫\n[00:28.40]故事的小黃花\n"
+    web([("lrclib.net/api/get", lambda q: True, 200,
+          {"trackName": "晴天", "artistName": "周杰倫", "duration": 270, "syncedLyrics": lrc})])
+    lines = LRCLibLyrics({}).synced("晴天", "周杰倫", 270)
+    assert [ln.t for ln in lines] == [28.4]

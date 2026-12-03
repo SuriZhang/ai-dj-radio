@@ -72,6 +72,16 @@ def version_words(text: str, allowed: str = "") -> list[str]:
     return [w for w in VERSION_WORDS if re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", t) and w not in a]
 
 
+CJK = re.compile(r"[\u3400-\u9fff]")
+
+
+def to_script(text: str | None, like: str) -> str | None:
+    """Convert traditional to simplified when the request was written in simplified Chinese."""
+    if not text or _T2S is None or not CJK.search(like or ""):
+        return text
+    return _T2S.convert(text) if _T2S.convert(like) == like else text
+
+
 def year_of(date: str | None) -> Optional[int]:
     m = re.match(r"(\d{4})", date or "")
     return int(m.group(1)) if m else None
@@ -83,7 +93,7 @@ class Http:
     _last: dict[str, float] = {}
 
     def __init__(self, cache_dir: Optional[Path], user_agent: Optional[str] = None, min_interval: dict | None = None,
-                 retries: int = 3, timeout: float = 20.0):
+                 retries: int = 5, timeout: float = 20.0):
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.ua = user_agent or os.environ.get("MUSICBRAINZ_USER_AGENT") or DEFAULT_UA
         self.min_interval = {"musicbrainz.org": 1.1, "coverartarchive.org": 0.2, "lrclib.net": 0.2,
@@ -112,10 +122,15 @@ class Http:
             else:
                 if r.status_code in (429, 500, 502, 503, 504):
                     err = RuntimeError(f"{host} answered {r.status_code}")
-                else:
-                    if r.status_code >= 400:
-                        return r.status_code, None
-                    return r.status_code, (r.content if binary else r.json())
+                    try:  # MusicBrainz throttles with 503 and says how long to wait
+                        wait = float(r.headers.get("Retry-After", ""))
+                    except ValueError:
+                        wait = 0.0
+                    time.sleep(min(max(wait, 2.0 * 2 ** attempt), 30))
+                    continue
+                if r.status_code >= 400:
+                    return r.status_code, None
+                return r.status_code, (r.content if binary else r.json())
             time.sleep(min(2 ** attempt, 8))
         raise RuntimeError(f"GET {url} failed: {err}")
 
@@ -198,24 +213,33 @@ class MusicBrainzMeta:
         earliest = min((year_of(d) for d in dates), default=None)
         lengths = [r.get("length") for _, r, _ in scored if r.get("length")]
         length = best.get("length") or (sorted(lengths)[len(lengths) // 2] if lengths else None)
-        rel = self._pick_release(best)
+        rel = self._pick_release([r for _, r, _ in scored], cjk=bool(CJK.search(ref.title + ref.artist)))
+        album = (rel or {}).get("title") or ref.album
         return MetaMatch(
-            title=best.get("title") or ref.title, artist=credit or ref.artist,
-            album=(rel or {}).get("title") or ref.album, earliest_year=earliest,
+            # names as the request wrote them when they are the same song (simplified stays simplified)
+            title=ref.title if norm(ref.title) == norm(best.get("title")) else to_script(best.get("title"), ref.title),
+            artist=ref.artist if norm(ref.artist) == norm(credit) else to_script(credit or ref.artist, ref.title),
+            album=to_script(album, ref.title + ref.artist), earliest_year=earliest,
             duration=round(length / 1000, 2) if length else None, recording_mbid=best.get("id"),
             release_mbid=(rel or {}).get("id"),
             release_group_mbid=((rel or {}).get("release-group") or {}).get("id"),
             isrc=(best.get("isrcs") or [None])[0], score=round(best_score, 3), source="musicbrainz")
 
     @staticmethod
-    def _pick_release(rec: dict) -> Optional[dict]:
-        """Earliest official album release; else earliest release of any kind."""
-        rels = rec.get("releases") or []
+    def _pick_release(recs: list[dict], cjk: bool = False) -> Optional[dict]:
+        """The song's original album: earliest official non-compilation album over all matching recordings.
+
+        Singles/EPs come next, compilations last. For a Chinese request, a release titled in CJK beats a
+        romanized one ("葉惠美" over "Yeh, Hwei-Mei").
+        """
+        rels = [rel for r in recs for rel in (r.get("releases") or [])]
 
         def key(r):
             rg = r.get("release-group") or {}
-            album = rg.get("primary-type") == "Album" and not rg.get("secondary-types")
-            return (not album, r.get("status") not in (None, "Official"), r.get("date") or "9999")
+            kind = 0 if rg.get("primary-type") == "Album" and not rg.get("secondary-types") else \
+                1 if rg.get("primary-type") in ("Single", "EP") and not rg.get("secondary-types") else 2
+            return (kind, r.get("status") not in (None, "Official"),
+                    cjk and not CJK.search(r.get("title") or ""), r.get("date") or "9999")
         return sorted(rels, key=key)[0] if rels else None
 
     # ---- iTunes (no login; one market's catalogue, release dates are not always the first release)
@@ -254,6 +278,20 @@ def parse_lrc(text: str) -> list[LyricLine]:
     return out
 
 
+CREDIT = re.compile(r"^\s*(作词|作曲|编曲|填词|词|曲|制作人|制作|监制|混音|录音|母带|和声|配唱|吉他|贝斯|鼓|键盘|弦乐|"
+                    r"出品|发行|op|sp|lyrics?|lyricist|composer|composed|arranged|arranger|producer|produced|"
+                    r"written|mixed|mastered|vocals?)\s*(by)?\s*[:：]", re.I)
+
+
+def is_credit_line(text: str, title: str = "", artist: str = "") -> bool:
+    """LRC files often open with credits ("作词：方文山") or "artist - title"; those are not sung."""
+    t = _T2S.convert(text) if _T2S else text
+    if CREDIT.match(t):
+        return True
+    n = norm(text)
+    return bool(n) and bool(norm(title)) and norm(title) in n and bool(norm(artist)) and norm(artist) in n
+
+
 class LRCLibLyrics:
     name = "lrclib"
     BASE = "https://lrclib.net/api"
@@ -283,7 +321,8 @@ class LRCLibLyrics:
             return []
         if duration and rec.get("duration") and abs(rec["duration"] - duration) > self.max_dur_diff:
             return []  # timestamps from another edit would put talk on the vocals
-        return parse_lrc(rec.get("syncedLyrics") or "")
+        return [ln for ln in parse_lrc(rec.get("syncedLyrics") or "")
+                if ln.text.strip() and not is_credit_line(ln.text, title, artist)]
 
     def is_instrumental(self, title: str, artist: str, duration: Optional[float]) -> bool:
         rec = self._record(title, artist, duration)
