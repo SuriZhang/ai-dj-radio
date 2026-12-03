@@ -334,3 +334,18 @@ def test_lrclib_search_keeps_studio_track_on_album_named_live(web):
         {"trackName": "Doll Parts", "artistName": "Hole", "albumName": "Live Through This", "duration": 211,
          "instrumental": False, "syncedLyrics": LRC}])])
     assert LRCLibLyrics({}).synced("Doll Parts", "Hole", 211.0)
+
+
+def test_musicbrainz_exact_title_beats_higher_api_score(web):
+    mb = {"recordings": [rec("r-swm", "Stay With Me", "Band", 210000, "1990-01-01", "Old", score=100),
+                         rec("r-stay", "Stay", "Band", 200000, "2000-01-01", "New", score=50)]}
+    web([("musicbrainz.org/ws/2/recording", lambda q: True, 200, mb)])
+    m = MusicBrainzMeta({}).lookup(SongRef(title="Stay", artist="Band"))
+    assert m.recording_mbid == "r-stay" and m.earliest_year == 2000
+
+
+def test_lrclib_search_prefers_exact_title(web):
+    web([("lrclib.net/api/search", lambda q: True, 200, [
+        {"trackName": "Stay With Me", "artistName": "Band", "duration": 200, "syncedLyrics": "[00:01.00]wrong\n"},
+        {"trackName": "Stay", "artistName": "Band", "duration": 201, "syncedLyrics": LRC}])])
+    assert LRCLibLyrics({}).synced("Stay", "Band", 200.0)[0].text == "第一句"

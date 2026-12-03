@@ -220,7 +220,9 @@ class MusicBrainzMeta:
             return any((rel.get("release-group") or {}).get("primary-type") == "Album"
                        and not (rel.get("release-group") or {}).get("secondary-types") for rel in r.get("releases", []))
         # equally good matches: the original album recording, then the earliest one (not a compilation re-issue)
-        scored.sort(key=lambda x: (-round(x[0], 1), not plain_album(x[1]), x[1].get("first-release-date") or "9999"))
+        # song identity first: an exact title beats a longer title that only contains it ("Stay" vs "Stay With Me")
+        scored.sort(key=lambda x: (-similar(x[1].get("title"), ref.title), -round(x[0], 1), not plain_album(x[1]),
+                                   x[1].get("first-release-date") or "9999"))
         best_score, best, credit = scored[0]
         if best_score < self.min_score:
             return None
@@ -344,7 +346,7 @@ class LRCLibLyrics:
               and not version_words(h.get("trackName", ""), title, artist)  # album names ("Live Through This") don't count
               and similar(h.get("artistName"), artist) >= 0.8
               and (not duration or not h.get("duration") or abs(h["duration"] - duration) <= self.max_dur_diff)]
-        ok.sort(key=lambda h: (not h.get("syncedLyrics"), abs((h.get("duration") or 0) - (duration or 0))))
+        ok.sort(key=lambda h: (-similar(h.get("trackName"), title), not h.get("syncedLyrics"), abs((h.get("duration") or 0) - (duration or 0))))
         return ok[0] if ok else None
 
     def synced(self, title: str, artist: str, duration: Optional[float]) -> list[LyricLine]:
