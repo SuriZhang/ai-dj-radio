@@ -392,3 +392,10 @@ def test_itunes_prefers_exact_artist_over_older_release(web):
          ("itunes.apple.com/search", lambda q: True, 200, itunes)])
     m = MusicBrainzMeta({}).lookup(SongRef(title="Song", artist="Band"))
     assert m.artist == "Band" and m.earliest_year == 2000 and m.duration == 200.0
+
+
+def test_lrclib_search_prefers_exact_artist(web):
+    web([("lrclib.net/api/search", lambda q: True, 200, [
+        {"trackName": "Song", "artistName": "Other Band", "duration": 200, "syncedLyrics": "[00:01.00]wrong\n"},
+        {"trackName": "Song", "artistName": "Band", "duration": 201, "syncedLyrics": LRC}])])
+    assert LRCLibLyrics({}).synced("Song", "Band", 200.0)[0].text == "第一句"

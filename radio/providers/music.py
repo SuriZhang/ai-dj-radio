@@ -370,7 +370,8 @@ class LRCLibLyrics:
               and not version_words(h.get("trackName", ""), title, artist)  # album names ("Live Through This") don't count
               and similar(h.get("artistName"), artist) >= 0.8
               and (not duration or not h.get("duration") or abs(h["duration"] - duration) <= self.max_dur_diff)]
-        ok.sort(key=lambda h: (-similar(h.get("trackName"), title), not h.get("syncedLyrics"), abs((h.get("duration") or 0) - (duration or 0))))
+        ok.sort(key=lambda h: (-similar(h.get("trackName"), title), -similar(h.get("artistName"), artist),
+                               not h.get("syncedLyrics"), abs((h.get("duration") or 0) - (duration or 0))))
         return ok[0] if ok else None
 
     def synced(self, title: str, artist: str, duration: Optional[float]) -> list[LyricLine]:
