@@ -248,10 +248,11 @@ class MusicBrainzMeta:
 
         def key(r):
             rg = r.get("release-group") or {}
-            own = not rg.get("secondary-types") and r.get("status") in (None, "Official") and not various(r)
+            own = not rg.get("secondary-types") and not various(r)
+            status = {"Official": 0, None: 1}.get(r.get("status"), 2)  # unknown status may be a bootleg
             kind = 0 if own and rg.get("primary-type") == "Album" else \
                 1 if own and rg.get("primary-type") in ("Single", "EP") else 2  # promos, VA samplers, compilations
-            return (kind, cjk and not CJK.search(r.get("title") or ""), r.get("date") or "9999")
+            return (status, kind, cjk and not CJK.search(r.get("title") or ""), r.get("date") or "9999")
         return sorted(rels, key=key)[0] if rels else None
 
     # ---- iTunes (no login; one market's catalogue, release dates are not always the first release)

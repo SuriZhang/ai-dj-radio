@@ -219,3 +219,11 @@ def test_display_text_uses_phrase_aware_conversion(web):
     web([("lrclib.net/api/get", lambda q: True, 200,
           {"trackName": "晴天", "artistName": "周杰伦", "duration": 270, "syncedLyrics": "[00:32.77]從出生那年就飄著\n"})])
     assert LRCLibLyrics({}).synced("晴天", "周杰伦", 270)[0].text == "从出生那年就飘着"
+
+
+def test_release_without_official_status_loses_to_the_official_album(web):
+    boot = rec("b", "Wonderwall", "Oasis", 259000, "1995-09-01", "Whats The Story Brixton Glory", status=None)
+    boot["releases"][0].pop("status")
+    orig = rec("o", "Wonderwall", "Oasis", 258000, "1995-10-02", "(What's the Story) Morning Glory?")
+    web([("musicbrainz.org", lambda q: True, 200, {"count": 2, "recordings": [boot, orig]})])
+    assert MusicBrainzMeta({}).lookup(SongRef(title="Wonderwall", artist="Oasis")).album.startswith("(What's")
