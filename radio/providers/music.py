@@ -390,6 +390,7 @@ class YtDlpSource:
     def __init__(self, cfg: dict, episode=None):
         self.cfg = cfg
         self.n = int(cfg.get("search_results", 8))
+        self.max_lookups = int(cfg.get("channel_lookups", 4))
         self.cookies = cfg.get("cookies_from_browser") or os.environ.get("YTDLP_COOKIES_FROM_BROWSER")
 
     def _opts(self, **extra) -> dict:
@@ -404,8 +405,14 @@ class YtDlpSource:
             info = ydl.extract_info(f"ytsearch{self.n}:{query}", download=False) or {}
         return [e for e in info.get("entries") or [] if e]
 
+    def video_info(self, url: str) -> dict:
+        """Full metadata for one video (flat search often leaves the channel empty, e.g. on "- Topic" uploads)."""
+        import yt_dlp
+        with yt_dlp.YoutubeDL(self._opts()) as ydl:
+            return ydl.extract_info(url, download=False) or {}
+
     def candidates(self, ref: SongRef, expected_duration: Optional[float]) -> list[AudioCandidate]:
-        seen, out = set(), []
+        seen, out, lookups = set(), [], 0
         for query in (f"{ref.artist} {ref.title}", f"{ref.artist} - {ref.title} official audio"):
             for e in self.search(query):
                 vid = e.get("id")
@@ -416,6 +423,14 @@ class YtDlpSource:
                                       title=e.get("title") or "", channel=e.get("channel") or e.get("uploader") or "",
                                       duration=float(e["duration"]))
                 cand.score = score_candidate(cand, ref, expected_duration)
+                if cand.score > -50 and not cand.channel and lookups < self.max_lookups:
+                    lookups += 1
+                    try:
+                        full = self.video_info(cand.url)
+                        cand.channel = full.get("channel") or full.get("uploader") or ""
+                        cand.score = score_candidate(cand, ref, expected_duration)
+                    except Exception:
+                        pass  # keep the flat-search score
                 if cand.score > -50:
                     out.append(cand)
             if any(c.score >= 3 for c in out):

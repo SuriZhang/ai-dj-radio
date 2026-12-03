@@ -274,3 +274,13 @@ def test_download_cache_ignores_partial_files(tmp_path, monkeypatch):
     src = YtDlpSource({})
     assert src.download(cand, tmp_path).name == f"{key}.webm" and len(calls) == 1
     assert src.download(cand, tmp_path).read_bytes() == b"full" and len(calls) == 1  # cache hit now
+
+
+def test_empty_channel_is_looked_up_before_scoring(monkeypatch):
+    entries = [{"id": "a", "title": "Fast Car (2015 Remaster)", "channel": None, "duration": 297},
+               {"id": "b", "title": "Tracy Chapman - Fast car", "channel": "fan", "duration": 297}]
+    src = YtDlpSource({})
+    monkeypatch.setattr(src, "search", lambda q: entries)
+    monkeypatch.setattr(src, "video_info", lambda url: {"channel": "Tracy Chapman - Topic"})
+    cands = src.candidates(SongRef(title="Fast Car", artist="Tracy Chapman"), 297.0)
+    assert cands[0].channel == "Tracy Chapman - Topic" and cands[0].score >= 3
