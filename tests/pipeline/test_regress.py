@@ -1,0 +1,35 @@
+"""`radio regress` offline: cases found, scripts and blind key written, verdict computed."""
+import json
+
+from radio.config import REPO_ROOT, load_yaml
+from radio.regress import list_cases, run_regression
+from radio.text.metrics import report
+
+
+def test_cases_are_vendored():
+    names = [c.name for c in list_cases()]
+    assert {"R1", "R2", "R4", "R5"} <= set(names)
+    for c in list_cases():
+        assert (c / "reference.md").exists()
+
+
+def test_regress_offline_writes_run(tmp_path):
+    cfg = load_yaml(REPO_ROOT / "config" / "providers.offline.yaml")
+    res = run_regression(cfg, cases=["R1", "R5"], samples=2, out_dir=tmp_path / "run", seed=1)
+    out = tmp_path / "run"
+    for f in ["R1-1.md", "R1-2.md", "R5-1.md", "blind-key.json", "results.json", "RESULTS.md",
+              "R1-listener.json", "R1-director.json", "cost.json"]:
+        assert (out / f).exists(), f
+    key = json.loads((out / "blind-key.json").read_text())
+    assert set(key["R1"].values()) == {"reference", "new1", "new2"}
+    # the mock judge ranks labels alphabetically, so the verdict follows the shuffled labels
+    for name, c in res["cases"].items():
+        order = [key[name][x] for x in sorted(key[name])]
+        assert c["rankings"]["listener"] == order
+        assert c["worse_than_reference"] == (order[0] == "reference")
+    assert res["passed"] == (not any(c["worse_than_reference"] for c in res["cases"].values()))
+
+
+def test_metrics_port_counts_segments_and_markers():
+    m = report("【第1段｜x】\n亲爱的朋友们，愿你安好。\n\n【第2段｜y】\n下一首。")
+    assert m["segments"] == 2 and m["markers"]["模板称呼/套话"] == 2 and m["markers"]["升华/泛化"] == 1

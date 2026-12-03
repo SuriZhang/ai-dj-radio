@@ -14,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-from .config import REPO_ROOT, ShowConfig, load_dotenv
+from .config import REPO_ROOT, ShowConfig, load_dotenv, load_providers
 from .episode import Episode
 from .pipeline import StageFailed, run, stages
 from .schemas import EpisodeInput, SongRef
@@ -58,7 +58,6 @@ REAL_MUSIC = {"meta": {"kind": "musicbrainz"}, "source": {"kind": "ytdlp"}, "lyr
 
 def cmd_verify_songs(a) -> int:
     """Run only S2 song verification on a list of songs and print what each backend found."""
-    from .config import load_providers
     from .schemas import PlanTrack
     from .stages.s02_verify import verify_track
     cfg = load_providers(Path(a.providers) if a.providers else None)
@@ -120,7 +119,22 @@ def main(argv=None) -> None:
     v.add_argument("--show", default=str(REPO_ROOT / "shows" / "knowledge"))
     v.add_argument("--out", default=str(REPO_ROOT / "episodes" / "_verify"))
     v.add_argument("--library")
+    g = sub.add_parser("regress", help="re-run the writer skill on regression/cases and blind-compare")
+    g.add_argument("--cases", help="comma-separated, e.g. R1,R5 (default: all)")
+    g.add_argument("--samples", type=int, default=1, help="new scripts per case")
+    g.add_argument("--providers")
+    g.add_argument("--out")
+    g.add_argument("--seed", type=int)
     a = p.parse_args(argv)
+    if a.cmd == "regress":
+        from .regress import run_regression
+        res = run_regression(load_providers(Path(a.providers) if a.providers else None),
+                             cases=a.cases.split(",") if a.cases else None, samples=a.samples,
+                             out_dir=Path(a.out) if a.out else None, seed=a.seed)
+        print(Path(res["out"]) / "RESULTS.md")
+        print(("PASSED" if res["passed"] else "WORSE than reference on: " + ", ".join(
+            k for k, c in res["cases"].items() if c["worse_than_reference"])) + f"  ({res['cost_usd']:.2f} USD)")
+        sys.exit(0 if res["passed"] else 1)
     if a.cmd == "new":
         cmd_new(a)
     elif a.cmd == "run":

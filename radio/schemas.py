@@ -34,9 +34,9 @@ class SongRef(Model):
 
 
 class PlanTrack(SongRef):
-    id: str  # trk_01 ...
-    why: str = ""  # why it's in the show (planner's note)
-    section: Optional[str] = None
+    id: str = Field(description="trk_01, trk_02 ... in play order")
+    why: str = Field("", description="为什么放在这里，一句话")
+    section: Optional[str] = Field(None, description="属于哪个章节（sections 里的 id）")
 
 
 class Section(Model):
@@ -44,23 +44,32 @@ class Section(Model):
     title: str
 
 
+SEGMENT_TYPES = Literal["cold_open", "bridge", "back_announce", "talk", "silence", "sign_off"]
+
+
 class SegmentPlan(Model):
-    id: str
-    type: Literal["cold_open", "bridge", "back_announce", "talk", "silence", "sign_off"]
-    after_track: Optional[int] = None  # index into tracks, None = before first track
-    before_track: Optional[int] = None  # None = after last track
-    target_sec: float = 30
-    brief: str = ""
+    id: str = Field(description="seg_00, seg_01 ...")
+    type: SEGMENT_TYPES = Field(description="cold_open 第一首前；sign_off 最后一首后；bridge 串场；"
+                                            "back_announce 只报回歌名；talk 长段讲解；silence 不说话直接接歌")
+    after_track: Optional[int] = Field(None, description="上一首在 tracks 里的下标（从 0 开始），第一首前为 null")
+    before_track: Optional[int] = Field(None, description="下一首的下标，最后一首后为 null")
+    target_sec: float = Field(30, description="这一段大约说多少秒")
+    brief: str = Field("", description="这一段做哪一件事（方向，不是台词）")
     section: Optional[str] = None
 
 
 class Plan(Model):
-    title: str
-    question: str = ""  # one-line hook shown on screen
+    title: str = Field(description="视频标题，25–40 字，钩子在前，栏目名在末尾")
+    question: str = Field("", description="本期骨架：一句话的问题或场景，也会显示在画面上")
+    structure: str = Field("", description="选了哪种结构（时间线、意象呼应、人物解析……），没选留空")
+    opening_60s: str = Field("", description="开头 60 秒怎么走")
     sections: list[Section] = Field(default_factory=list)
     tracks: list[PlanTrack]
     segments: list[SegmentPlan] = Field(default_factory=list)
-    claims_to_verify: list[str] = Field(default_factory=list)
+    listener_question: str = Field("", description="留给听众的问题")
+    writer_notes: str = Field("", description="给写词的提醒")
+    claims_to_verify: list[str] = Field(default_factory=list, description="写进节目里的事实性说法，供核实")
+    new_persona_details: list[str] = Field(default_factory=list, description="新增的人设细节")
 
 
 # ---------- S2 songs ----------
@@ -115,14 +124,14 @@ class Brief(Model):
 
 # ---------- S5 script ----------
 class Segment(Model):
-    id: str
-    type: Literal["cold_open", "bridge", "back_announce", "talk", "silence", "sign_off"]
+    id: str = Field(description="照段落计划抄回")
+    type: SEGMENT_TYPES
     after_track: Optional[int] = None
     before_track: Optional[int] = None
     placement_hint: Optional[str] = None
     mood: Optional[str] = None
-    text: str = ""  # may contain neutral markers like [pause:0.6] [laugh]
-    card_refs: list[str] = Field(default_factory=list)
+    text: str = Field("", description="主持人要说的话；可含 [pause:秒数] [laugh]")
+    card_refs: list[str] = Field(default_factory=list, description="这一段用到的资料卡条目 id")
     target_sec: Optional[float] = None
     section: Optional[str] = None
 
@@ -137,6 +146,17 @@ class CheckIssue(Model):
     check: str
     severity: Literal["error", "warn"]
     message: str
+
+
+class ModelCheckIssue(Model):
+    sentence: str = Field(description="原文里有问题的那句话，照抄")
+    kind: Literal["unsupported", "distorted", "generic"] = Field(
+        description="unsupported 资料里没有的事实；distorted 转述改了意思；generic 换成别的歌也成立的空话")
+    detail: str = Field("", description="一句话说明哪里不对")
+
+
+class ModelCheck(Model):
+    issues: list[ModelCheckIssue] = Field(default_factory=list)
 
 
 class Checks(Model):

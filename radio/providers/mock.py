@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -68,6 +69,9 @@ class MockLLM:
                 "sections": sections, "tracks": tracks, "segments": segs, "claims_to_verify": []}
 
     def _writer(self, ctx: dict):
+        if "case" in ctx:  # `radio regress`: free text in the skill's own layout
+            return (f"【第1段｜开场｜无 → 第一首】\n这里是回归测试 {ctx['case']} 的第 {ctx.get('sample', 0) + 1} 份。\n\n"
+                    "【第2段｜第一首 → 第二首】\n刚才那首歌放完了。下一首。\n")
         plan, songs, brief = ctx["plan"], ctx["songs"], ctx.get("brief", {})
         only = set(ctx.get("only_segments") or [])
         out = []
@@ -103,8 +107,20 @@ class MockLLM:
             out.append({**sp, "text": text, "card_refs": refs, "placement_hint": None})
         return {"segments": out}
 
+    def _extractor(self, ctx: dict):
+        # two_step mode: the mock "draft" is already the JSON the original role would return
+        return getattr(self, f"_{ctx['convert_from']}")(ctx)
+
     def _checker(self, ctx: dict):
-        return {"ok": True, "notes": []}
+        # flags sentences containing the test marker 【空话】 so tests can drive the rewrite loop
+        text = (ctx.get("segment") or {}).get("text", "")
+        bad = [s for s in re.split(r"(?<=[。！？])", text) if "空话" in s]
+        return {"issues": [{"sentence": s, "kind": "generic", "detail": "换成别的歌也成立"} for s in bad]}
+
+    def _judge(self, ctx: dict):
+        labels = sorted(ctx.get("labels", []))
+        return {"perspective": ctx["perspective"], "ranking": labels, "reasons": "mock",
+                "versions": [{"label": x, "scores": {"D1": 3}, "notes": ""} for x in labels]}
 
     def _translator(self, ctx: dict):
         return {"lines": [f"（译）{t}" for t in ctx.get("lines", [])]}
