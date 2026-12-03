@@ -68,15 +68,23 @@ VERSION_WORDS = ("live", "现场", "演唱会", "cover", "翻唱", "伴奏", "in
 
 
 def version_words(text: str, allowed: str = "", artist: str = "") -> list[str]:
-    """Words marking a non-original version, ignoring any that the requested title itself contains
-    and any inside the artist's name (e.g. "DJ Snake"). Compared in simplified Chinese."""
+    """Words marking a non-original version, ignoring the requested title's own words ("Live Forever")
+    and the artist's name ("DJ Snake") but not extra annotations ("Live Forever (Live)").
+    Compared in simplified Chinese."""
     def simp(x: str | None) -> str:
         x = unicodedata.normalize("NFKC", x or "").lower()
         return _T2S.convert(x) if _T2S else x
     t, a, who = simp(text), simp(allowed), simp(artist).strip()
     if who:
         t = t.replace(who, " ")
-    return [w for w in VERSION_WORDS if re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", t) and w not in a]
+    a = a.strip()
+    if a and a in t:
+        t, a = t.replace(a, " ", 1), ""  # drop the title once; what's left is annotation
+
+    def count(w: str, x: str) -> int:
+        return len(re.findall(rf"(?<![a-z]){re.escape(w)}(?![a-z])", x))
+    # title not found verbatim (other punctuation): a word counts only if it appears more often than in the title
+    return [w for w in VERSION_WORDS if count(w, t) > count(w, a)]
 
 
 CJK = re.compile(r"[\u3400-\u9fff]")
@@ -292,7 +300,11 @@ class MusicBrainzMeta:
                    key=lambda r: r.get("releaseDate") or "9")
         art = best.get("artworkUrl100")
         return MetaMatch(
-            title=best["trackName"], artist=best["artistName"], album=best.get("collectionName"),
+            # same naming rule as MusicBrainz: keep the request's form, else convert to the request's script
+            title=ref.title if norm(ref.title) == norm(best["trackName"]) else to_script(best["trackName"], ref.title),
+            artist=ref.artist if norm(ref.artist) == norm(best["artistName"])
+            else to_script(best["artistName"], ref.title),
+            album=to_script(best.get("collectionName"), ref.title + ref.artist),
             earliest_year=year_of(best.get("releaseDate")),
             duration=round(best["trackTimeMillis"] / 1000, 2) if best.get("trackTimeMillis") else None,
             isrc=None, score=1.0, cover_url=art.replace("100x100bb", "600x600bb") if art else None,

@@ -349,3 +349,19 @@ def test_lrclib_search_prefers_exact_title(web):
         {"trackName": "Stay With Me", "artistName": "Band", "duration": 200, "syncedLyrics": "[00:01.00]wrong\n"},
         {"trackName": "Stay", "artistName": "Band", "duration": 201, "syncedLyrics": LRC}])])
     assert LRCLibLyrics({}).synced("Stay", "Band", 200.0)[0].text == "第一句"
+
+
+def test_version_words_exempt_only_the_title_occurrence():
+    from radio.providers.music import version_words
+    assert version_words("Live Forever", "Live Forever", "Oasis") == []
+    assert version_words("Live Forever (Live)", "Live Forever", "Oasis") == ["live"]
+    assert version_words("Oasis - Live Forever (Remastered)", "Live Forever", "Oasis") == []
+
+
+def test_itunes_names_follow_the_request_script(web):
+    itunes = {"results": [{"trackName": "旅行的意義", "artistName": "陳綺貞", "collectionName": "華麗的冒險",
+                           "releaseDate": "2004-11-26T08:00:00Z", "trackTimeMillis": 254000}]}
+    web([("musicbrainz.org", lambda q: True, 200, {"recordings": []}),
+         ("itunes.apple.com/search", lambda q: True, 200, itunes)])
+    m = MusicBrainzMeta({}).lookup(SongRef(title="旅行的意义", artist="陈绮贞"))
+    assert (m.title, m.artist, m.album) == ("旅行的意义", "陈绮贞", "华丽的冒险")
