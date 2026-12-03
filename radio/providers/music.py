@@ -216,8 +216,16 @@ class MusicBrainzMeta:
         if best_score < self.min_score:
             return None
         # the same song is often several recordings (remaster, compilation): earliest date over all of them
-        dates = [d for _, r, _ in scored for d in [r.get("first-release-date")]
-                 + [rel.get("date") for rel in r.get("releases", [])] if year_of(d)]
+        # only real releases of the song count: official or promo, not compilations/live/bootlegs
+        # (bootleg dates are guesses, and a compilation can carry a wrong or re-issue date)
+        def counts(rel):
+            rg = rel.get("release-group") or {}
+            return rel.get("status") in ("Official", "Promotion") and not set(rg.get("secondary-types") or []) & {
+                "Compilation", "Live", "DJ-mix", "Mixtape/Street", "Demo"}
+        all_rels = [rel for _, r, _ in scored for rel in r.get("releases", [])]
+        dates = [rel.get("date") for rel in all_rels if counts(rel) and year_of(rel.get("date"))] or \
+            [d for _, r, _ in scored for d in [r.get("first-release-date")]
+             + [rel.get("date") for rel in r.get("releases", [])] if year_of(d)]
         earliest = min((year_of(d) for d in dates), default=None)
         lengths = [r.get("length") for _, r, _ in scored if r.get("length")]
         length = best.get("length") or (sorted(lengths)[len(lengths) // 2] if lengths else None)

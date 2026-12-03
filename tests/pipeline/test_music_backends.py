@@ -227,3 +227,14 @@ def test_release_without_official_status_loses_to_the_official_album(web):
     orig = rec("o", "Wonderwall", "Oasis", 258000, "1995-10-02", "(What's the Story) Morning Glory?")
     web([("musicbrainz.org", lambda q: True, 200, {"count": 2, "recordings": [boot, orig]})])
     assert MusicBrainzMeta({}).lookup(SongRef(title="Wonderwall", artist="Oasis")).album.startswith("(What's")
+
+
+def test_year_ignores_bootleg_and_compilation_dates(web):
+    orig = rec("o", "Song", "Band", 200000, "1995-10-02", "Album")
+    orig["releases"].append({"id": "x", "title": "Greatest", "date": "1990", "status": "Official",
+                             "release-group": {"primary-type": "Album", "secondary-types": ["Compilation"]}})
+    orig["releases"].append({"id": "y", "title": "Bootleg", "date": "1993", "status": "Bootleg",
+                             "release-group": {"primary-type": "Album"}})
+    orig["first-release-date"] = "1990"
+    web([("musicbrainz.org", lambda q: True, 200, {"count": 1, "recordings": [orig]})])
+    assert MusicBrainzMeta({}).lookup(SongRef(title="Song", artist="Band")).earliest_year == 1995
