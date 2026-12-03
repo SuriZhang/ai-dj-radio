@@ -75,6 +75,12 @@ def overlay_layout(W: int, H: int) -> dict:
             "talk_cover": (X(110), Y(560), S(300))}
 
 
+def _ff_path(p: Path) -> str:
+    """Quote a path for a filtergraph option. Escapes the ':' after a Windows drive letter."""
+    s = Path(p).resolve().as_posix().replace("'", r"'\''").replace(":", r"\:")
+    return f"'{s}'"
+
+
 def render_video(vis: Visual, songs: SongsFile, audio: Path, ass_path: Path, out: Path, work: Path,
                  theme_dir: Path | None, scale: float | None = None) -> Path:
     scale = float(scale if scale is not None else os.environ.get("RADIO_VIDEO_SCALE", 1.0))
@@ -110,7 +116,7 @@ def render_video(vis: Visual, songs: SongsFile, audio: Path, ass_path: Path, out
         filters.append(f"[{cur}][c{k}]overlay={x}:{y}:enable='between(t,{e.start:.2f},{e.end:.2f})'[v{k}]")
         cur = f"v{k}"
     fontsdir = theme_dir / "fonts" if theme_dir and (theme_dir / "fonts").exists() else None
-    ass_arg = f"ass={ass_path.as_posix()}" + (f":fontsdir={fontsdir.as_posix()}" if fontsdir else "")
+    ass_arg = f"ass=filename={_ff_path(ass_path)}" + (f":fontsdir={_ff_path(fontsdir)}" if fontsdir else "")
     filters.append(f"[{cur}]{ass_arg}[vout]")
     script = work / "filter.txt"
     script.write_text(";\n".join(filters), encoding="utf-8")
