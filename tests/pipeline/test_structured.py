@@ -31,11 +31,11 @@ def test_two_step_mode_keeps_the_draft_and_validates(tmp_path):
     ep = make_ep(tmp_path, offline_providers(llm={"roles": roles}))
     run(ep, to="S5")
     assert ep.exists("drafts/S1.md") and ep.exists("drafts/S5.md")
-    plan = json.loads(ep.p("plan.json").read_text())
-    script = json.loads(ep.p("script.json").read_text())
+    plan = json.loads(ep.p("plan.json").read_text(encoding="utf-8"))
+    script = json.loads(ep.p("script.json").read_text(encoding="utf-8"))
     assert plan["tracks"] and plan["skill_version"] != "missing"
     assert script["segments"] and script["skill_version"] != "missing"
-    cost = json.loads(ep.p("cost.json").read_text())
+    cost = json.loads(ep.p("cost.json").read_text(encoding="utf-8"))
     assert "extractor" in cost["summary"]["by_role"]
 
 
@@ -62,7 +62,7 @@ def test_checker_issue_sends_segment_back_then_to_silence(tmp_path):
     seg.text = "这首歌写得很好听。这是一句空话，换成本期哪一首歌都照样成立。"
     ep.write("script.json", script)
     s06_check.run(ep)  # the mock writer rewrites without the marker, so the issue clears
-    checks = json.loads(ep.p("checks.json").read_text())
+    checks = json.loads(ep.p("checks.json").read_text(encoding="utf-8"))
     assert checks["rewrites"] and checks["rewrites"][0]["rewrite"] == [seg.id]
     assert seg.id not in checks["dropped_to_silence"]
 
@@ -73,9 +73,9 @@ def test_checker_results_are_cached_between_rounds(tmp_path):
     script = ep.read("script.json", Script)
     cache: dict = {}
     s06_check.run_checks(ep, script, cache)
-    n = len(json.loads(ep.p("cost.json").read_text())["entries"])
+    n = len(json.loads(ep.p("cost.json").read_text(encoding="utf-8"))["entries"])
     s06_check.run_checks(ep, script, cache)
-    assert len(json.loads(ep.p("cost.json").read_text())["entries"]) == n
+    assert len(json.loads(ep.p("cost.json").read_text(encoding="utf-8"))["entries"]) == n
 
 
 def test_checker_sees_cited_cards(tmp_path):
