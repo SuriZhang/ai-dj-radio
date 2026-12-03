@@ -33,3 +33,30 @@ def test_regress_offline_writes_run(tmp_path):
 def test_metrics_port_counts_segments_and_markers():
     m = report("【第1段｜x】\n亲爱的朋友们，愿你安好。\n\n【第2段｜y】\n下一首。")
     assert m["segments"] == 2 and m["markers"]["模板称呼/套话"] == 2 and m["markers"]["升华/泛化"] == 1
+
+
+def test_unknown_case_is_rejected(tmp_path):
+    import pytest
+    cfg = load_yaml(REPO_ROOT / "config" / "providers.offline.yaml")
+    with pytest.raises(ValueError, match="R3"):
+        run_regression(cfg, cases=["R1", "R3"], out_dir=tmp_path / "run")
+    assert not (tmp_path / "run").exists()
+
+
+def test_incomplete_judge_ranking_is_retried_then_rejected():
+    import pytest
+    from radio.regress import InvalidRanking, JudgeResult, _judge
+
+    class Judge:
+        def __init__(self, rankings):
+            self.rankings, self.users = list(rankings), []
+
+        def complete_json(self, system, user, cls, **kw):
+            self.users.append(user)
+            return JudgeResult(perspective="listener", versions=[], ranking=self.rankings.pop(0))
+
+    j = Judge([["B"], ["B", "A"]])  # first answer leaves out A, the retry is complete
+    assert _judge(j, "s", "u", "R1", "listener", ["A", "B"]).ranking == ["B", "A"]
+    assert "每个都排进去" in j.users[1]
+    with pytest.raises(InvalidRanking):
+        _judge(Judge([["B", "Z"], ["B"]]), "s", "u", "R1", "listener", ["A", "B"])

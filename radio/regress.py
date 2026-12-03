@@ -58,8 +58,31 @@ class JudgeResult(Model):
     reasons: str = ""
 
 
+class InvalidRanking(RuntimeError):
+    pass
+
+
+def _judge(judge, system: str, user: str, case: str, pid: str, labels: list[str],
+           attempts: int = 2) -> JudgeResult:
+    """A ranking must hold every label exactly once, or the verdict would skip a comparison."""
+    note = ""
+    for _ in range(attempts):
+        res = judge.complete_json(system, user + note, JudgeResult, stage=f"regress:{case}",
+                                  context={"perspective": pid, "labels": labels})
+        if sorted(res.ranking) == sorted(labels):
+            return res
+        note = (f"\n\n# 注意\n上一次的排序是 {res.ranking}，不完整或有不存在的标签。"
+                f"ranking 必须把 {labels} 每个都排进去，各出现一次。")
+    raise InvalidRanking(f"{case}/{pid}: judge ranking {res.ranking} is not a permutation of {labels}")
+
+
 def list_cases(only: list[str] | None = None) -> list[Path]:
     cases = sorted(p for p in CASES_DIR.iterdir() if (p / "inputs.md").exists())
+    if only:
+        unknown = sorted(set(only) - {c.name for c in cases})
+        if unknown:
+            raise ValueError(f"unknown regression case(s): {', '.join(unknown)}; "
+                             f"available: {', '.join(c.name for c in cases)}")
     return [c for c in cases if not only or c.name in only]
 
 
@@ -75,6 +98,7 @@ class _Run:
 
 def run_regression(providers_cfg: dict, *, cases: list[str] | None = None, samples: int = 1,
                    out_dir: Path | None = None, seed: int | None = None) -> dict:
+    selected = list_cases(cases)  # unknown names fail here, before anything is written or spent
     _, ver = skill_text("ai-radio-host")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     out = Path(out_dir) if out_dir else RUNS_DIR / f"{ver}-{stamp}"
@@ -88,7 +112,7 @@ def run_regression(providers_cfg: dict, *, cases: list[str] | None = None, sampl
     results: dict = {"skill_version": ver, "judge_skill_version": judge_ver, "cases": {}}
     blind: dict = {}
 
-    for case in list_cases(cases):
+    for case in selected:
         inputs = (case / "inputs.md").read_text(encoding="utf-8")
         persona = (case / "persona.md").read_text(encoding="utf-8") if (case / "persona.md").exists() else ""
         w_system, _ = system_prompt("ai-radio-host", "", persona, pipeline=False)
@@ -109,15 +133,12 @@ def run_regression(providers_cfg: dict, *, cases: list[str] | None = None, sampl
         user = (f"{JUDGE_NOTE}\n\n# 节目材料\n{inputs}\n\n# {len(labels)} 个版本\n{material}")
         verdicts = {}
         for pid, stance in PERSPECTIVES.items():
-            res = judge.complete_json(judge_system + "\n\n" + stance, user, JudgeResult,
-                                      stage=f"regress:{case.name}",
-                                      context={"perspective": pid, "labels": list(labels)})
+            res = _judge(judge, judge_system + "\n\n" + stance, user, case.name, pid, list(labels))
             (out / f"{case.name}-{pid}.json").write_text(res.model_dump_json(indent=2), encoding="utf-8")
-            ranking = [labels[x] for x in res.ranking if x in labels]
+            ranking = [labels[x] for x in res.ranking]
             verdicts[pid] = ranking
-        ref_pos = {p: r.index("reference") if "reference" in r else len(r) for p, r in verdicts.items()}
-        worse = all(all(r.index(n) > ref_pos[p] for n in names if n != "reference" and n in r)
-                    for p, r in verdicts.items())
+        worse = all(all(r.index(n) > r.index("reference") for n in names if n != "reference")
+                    for r in verdicts.values())
         results["cases"][case.name] = {"rankings": verdicts, "worse_than_reference": worse,
                                        "metrics": {n: {k: m[k] for k in ("segments", "chars", "mean_sec",
                                                                          "markers", "repeated_6grams")}

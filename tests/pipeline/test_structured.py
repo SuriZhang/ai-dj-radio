@@ -101,3 +101,27 @@ def test_checker_sees_cited_cards(tmp_path):
     ep.providers.llm = lambda role: Spy(orig(role))
     s06_check.model_check_segment(ep, seg, brief, ep.read("songs.json", s06_check.SongsFile).songs)
     assert any(c["id"] == "card:x#9" for c in seen["cards"])
+
+
+def test_checker_sees_metadata_of_every_episode_song(tmp_path):
+    ep = make_ep(tmp_path)
+    run(ep, to="S5")
+    brief = ep.read("brief.json", Brief)
+    songs = ep.read("songs.json", s06_check.SongsFile).songs
+    seg = next(s for s in ep.read("script.json", Script).segments if s.type != "silence")
+    seg.text = "这一段稿子足够长，可以送去给检查模型看一看，看它能拿到哪些歌曲信息。"
+    seen = {}
+    orig = ep.providers.llm
+
+    class Spy:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def complete_json(self, system, user, cls, **kw):
+            seen.update(kw["context"])
+            return self.inner.complete_json(system, user, cls, **kw)
+
+    ep.providers.llm = lambda role: Spy(orig(role))
+    s06_check.model_check_segment(ep, seg, brief, songs)
+    listed = seen["songs_around"] + seen["other_songs_this_episode"]
+    assert len(listed) == len(songs) and all("year" in s and "album_year" in s for s in listed)

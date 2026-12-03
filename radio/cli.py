@@ -127,10 +127,14 @@ def main(argv=None) -> None:
     g.add_argument("--seed", type=int)
     a = p.parse_args(argv)
     if a.cmd == "regress":
-        from .regress import run_regression
-        res = run_regression(load_providers(Path(a.providers) if a.providers else None),
-                             cases=a.cases.split(",") if a.cases else None, samples=a.samples,
-                             out_dir=Path(a.out) if a.out else None, seed=a.seed)
+        from .regress import InvalidRanking, run_regression
+        try:
+            res = run_regression(load_providers(Path(a.providers) if a.providers else None),
+                                 cases=a.cases.split(",") if a.cases else None, samples=a.samples,
+                                 out_dir=Path(a.out) if a.out else None, seed=a.seed)
+        except (ValueError, InvalidRanking) as e:
+            print(f"regress failed: {e}", file=sys.stderr)
+            sys.exit(2)
         print(Path(res["out"]) / "RESULTS.md")
         print(("PASSED" if res["passed"] else "WORSE than reference on: " + ", ".join(
             k for k, c in res["cases"].items() if c["worse_than_reference"])) + f"  ({res['cost_usd']:.2f} USD)")

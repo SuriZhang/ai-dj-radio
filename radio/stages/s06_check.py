@@ -64,7 +64,7 @@ def check_segment(seg, brief_ids: set[str], song_years: set[int], cfg: dict) -> 
 CHECKER_SYSTEM = """你是电台节目的事实和文字审校。节目是知识型音乐节目，主持人的稿子只能用资料卡和核实过的歌曲信息。
 对给你的这一段稿子，逐句找三类问题：
 1. unsupported：关于真实世界的事实（人名、年份、数字、事件、谁写了什么、谁说过什么、排名和“第一个”“最”），
-   在资料卡和歌曲信息里都找不到。歌名、歌手、专辑、年份这类歌曲信息算有依据。
+   在资料卡和歌曲信息里都找不到。歌名、歌手、专辑、年份这类歌曲信息（songs_around 和 other_songs_this_episode 里的都算）有依据。
 2. distorted：引用了资料卡，但转述改了意思：加了卡上没有的因果、比较、程度，或者把“可能”说成“确定”。
 3. generic：把这句里的歌名换成本期另一首歌，这句话照样成立的空泛评价（“旋律很动人”“唱出了很多人的心声”）。
    报歌名、串场、提问、主持人自己的感受和生活小事都不算问题，不要报。
@@ -89,7 +89,7 @@ def model_check_segment(ep, seg, brief: Brief, songs, cache: dict | None = None)
               if c.id in cited and c.model_dump() not in cards]
     payload = {"segment": {"id": seg.id, "type": seg.type, "text": plain, "card_refs": seg.card_refs},
                "cards": cards, "songs_around": [_song_brief(s) for s in near],
-               "other_songs_this_episode": [f"{s.artist}《{s.title}》" for s in songs if s not in near]}
+               "other_songs_this_episode": [_song_brief(s) for s in songs if s not in near]}
     key = hashlib.sha1(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     if cache is not None and key in cache:
         result = cache[key]
