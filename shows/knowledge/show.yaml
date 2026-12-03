@@ -6,6 +6,12 @@ text:
   chars_per_sec: 4.2          # recalibrate once the TTS voice is final
   max_sounds_per_segment: 1
   max_cliches_per_1k: 1.5
+  model_checks:               # S6 checker role; runs only on segments that passed the rule checks
+    enabled: true
+    min_chars: 20
+    unsupported: error        # fact not in the cards or the verified song data
+    distorted: error          # card fact paraphrased into something else
+    generic: error            # substitution test: would hold for any song this episode
 retries:
   song_replace_rounds: 2
   segment_rewrite_rounds: 2

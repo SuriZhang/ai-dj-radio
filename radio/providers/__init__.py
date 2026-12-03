@@ -58,6 +58,11 @@ class BoundLLM:
     def __init__(self, registry: "Providers", role: str, chain: list[dict]):
         self.registry, self.role, self.chain = registry, role, chain
 
+    @property
+    def structured_mode(self) -> str:
+        """direct | two_step (see radio/structured.py). Set per role in providers.yaml."""
+        return str(self.chain[0].get("structured", "direct"))
+
     def complete(self, system: str, user: str, *, stage: str, json_mode: bool = False,
                  max_tokens: int | None = None, context: dict | None = None) -> LLMResult:
         last_err: Exception | None = None

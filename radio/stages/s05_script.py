@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import json
 
-from ..prompts import FALLBACK_WRITER, system_prompt
+from ..prompts import FALLBACK_WRITER
+from ..structured import generate
 from ..schemas import Brief, Plan, Script, SongsFile
 
 
@@ -21,7 +22,6 @@ def context(ep) -> dict:
 
 
 def write_segments(ep, ctx: dict, only: list[str] | None = None, feedback: dict | None = None) -> Script:
-    system, ver = system_prompt("ai-radio-host", FALLBACK_WRITER, ep.show.persona)
     user = ("# 本期策划\n" + json.dumps(ctx["plan"], ensure_ascii=False, indent=1) +
             "\n\n# 核实过的歌单\n（year = 这首歌最早发行的年份，单曲也算；album_year = 所在专辑发行的年份。"
             "讲专辑时说专辑年份，单独讲歌时说歌的发行年份，两者不同时要说清是哪一个，比如“这首歌○○年先以单曲发行，"
@@ -32,7 +32,10 @@ def write_segments(ep, ctx: dict, only: list[str] | None = None, feedback: dict 
     if feedback:
         user += "\n\n# 上一版没通过的检查\n" + json.dumps(feedback, ensure_ascii=False, indent=1)
     ctx2 = dict(ctx, only_segments=only or [])
-    return ep.providers.llm("writer").complete_json(system, user, Script, stage="S5", context=ctx2)
+    script, ver = generate(ep, role="writer", skill="ai-radio-host", fallback=FALLBACK_WRITER, user=user,
+                           model_cls=Script, stage="S5", context=ctx2)
+    script.skill_version = ver  # recorded per episode (extra field)
+    return script
 
 
 def run(ep) -> None:
@@ -53,4 +56,4 @@ def run(ep) -> None:
         seg.section = seg.section or p.get("section")
         seg.target_sec = seg.target_sec or p.get("target_sec")
         ordered.append(seg)
-    ep.write("script.json", Script(segments=ordered))
+    ep.write("script.json", Script(segments=ordered, skill_version=getattr(script, "skill_version", None)))
