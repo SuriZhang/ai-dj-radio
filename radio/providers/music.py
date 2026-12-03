@@ -279,16 +279,15 @@ class MusicBrainzMeta:
         body = self.http.get_json("https://itunes.apple.com/search", {
             "term": f"{ref.artist} {ref.title}", "entity": "song", "limit": 25,
             "country": self.cfg.get("itunes_country", "TW")}) or {}
-        best = None
-        for r in body.get("results", []):
-            if similar(r.get("trackName"), ref.title) < 0.8 or similar(r.get("artistName"), ref.artist) < 0.8:
-                continue
-            if version_words(r.get("trackName", ""), ref.title, ref.artist):
-                continue
-            if best is None or (r.get("releaseDate") or "9") < (best.get("releaseDate") or "9"):
-                best = r
-        if best is None:
+        ok = [r for r in body.get("results", [])
+              if similar(r.get("trackName"), ref.title) >= 0.8 and similar(r.get("artistName"), ref.artist) >= 0.8
+              and not version_words(r.get("trackName", ""), ref.title, ref.artist)]
+        if not ok:
             return None
+        # identity first ("Stay" over "Stay With Me"), then the earliest release of that song
+        top = max(similar(r.get("trackName"), ref.title) for r in ok)
+        best = min((r for r in ok if similar(r.get("trackName"), ref.title) == top),
+                   key=lambda r: r.get("releaseDate") or "9")
         art = best.get("artworkUrl100")
         return MetaMatch(
             title=best["trackName"], artist=best["artistName"], album=best.get("collectionName"),
@@ -342,7 +341,7 @@ class LRCLibLyrics:
         # /get needs an exact match; /search is fuzzy, so check title, artist and length ourselves
         hits = self.http.get_json(f"{self.BASE}/search", {"track_name": title, "artist_name": artist}) or []
         ok = [h for h in hits if similar(h.get("trackName"), title) >= 0.8
-              and not version_words(f"{h.get('trackName', '')} {h.get('albumName', '')}", title, artist)
+              and not version_words(h.get("trackName", ""), title, artist)  # album names ("Live Through This") don't count
               and similar(h.get("artistName"), artist) >= 0.8
               and (not duration or not h.get("duration") or abs(h["duration"] - duration) <= self.max_dur_diff)]
         ok.sort(key=lambda h: (not h.get("syncedLyrics"), abs((h.get("duration") or 0) - (duration or 0))))

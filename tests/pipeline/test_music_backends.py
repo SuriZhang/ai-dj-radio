@@ -317,3 +317,20 @@ def test_musicbrainz_skips_recordings_released_only_on_live_albums(web):
     web([("musicbrainz.org/ws/2/recording", lambda q: True, 200, mb)])
     m = MusicBrainzMeta({}).lookup(SongRef(title="Song", artist="Band"))
     assert m.recording_mbid == "r-studio" and m.duration == 240.0 and m.earliest_year == 2001
+
+
+def test_itunes_prefers_exact_title_over_older_similar_song(web):
+    itunes = {"results": [
+        {"trackName": "Stay With Me", "artistName": "Band", "releaseDate": "1990-01-01T00:00:00Z", "trackTimeMillis": 1},
+        {"trackName": "Stay", "artistName": "Band", "releaseDate": "2000-01-01T00:00:00Z", "trackTimeMillis": 200000}]}
+    web([("musicbrainz.org", lambda q: True, 200, {"recordings": []}),
+         ("itunes.apple.com/search", lambda q: True, 200, itunes)])
+    m = MusicBrainzMeta({}).lookup(SongRef(title="Stay", artist="Band"))
+    assert m.title == "Stay" and m.earliest_year == 2000
+
+
+def test_lrclib_search_keeps_studio_track_on_album_named_live(web):
+    web([("lrclib.net/api/search", lambda q: True, 200, [
+        {"trackName": "Doll Parts", "artistName": "Hole", "albumName": "Live Through This", "duration": 211,
+         "instrumental": False, "syncedLyrics": LRC}])])
+    assert LRCLibLyrics({}).synced("Doll Parts", "Hole", 211.0)
