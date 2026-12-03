@@ -427,3 +427,20 @@ def test_credit_line_needs_header_shape():
     assert is_credit_line("陳綺貞 - 旅行的意義", "旅行的意义", "陈绮贞")
     assert is_credit_line("作词：陈绮贞")
     assert not is_credit_line("Bad company, I can't deny", "Bad Company", "Bad Company")
+
+
+def test_instrumental_flag_needs_matching_duration(web):
+    web([("lrclib.net/api/get", lambda q: True, 200,
+          {"trackName": "Song", "artistName": "Band", "duration": 201, "instrumental": True})])
+    assert not LRCLibLyrics({"max_duration_diff_s": 0.5}).is_instrumental("Song", "Band", 200.0)
+    assert LRCLibLyrics({}).is_instrumental("Song", "Band", 200.0)
+
+
+def test_album_year_kept_apart_from_song_year(web):
+    single = rec("r-single", "Song", "Band", 200000, "2003-05-01", "Song", primary="Single")
+    album = rec("r-album", "Song", "Band", 200000, "2004-11-26", "The Album")
+    album["releases"].append({"id": "rel-reissue", "title": "The Album", "date": "2014-01-01", "status": "Official",
+                              "release-group": {"id": "rg-r-album", "primary-type": "Album", "secondary-types": []}})
+    web([("musicbrainz.org/ws/2/recording", lambda q: True, 200, {"recordings": [single, album]})])
+    m = MusicBrainzMeta({}).lookup(SongRef(title="Song", artist="Band"))
+    assert m.album == "The Album" and m.album_year == 2004 and m.earliest_year == 2003

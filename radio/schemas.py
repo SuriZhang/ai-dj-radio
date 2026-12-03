@@ -84,7 +84,8 @@ class VerifiedSong(Model):
     title: str
     artist: str
     album: Optional[str] = None
-    year: Optional[int] = None  # earliest release year (verified)
+    year: Optional[int] = None  # earliest release year of the song (verified; singles count)
+    album_year: Optional[int] = None  # release year of `album` (verified); say this one when talking about the album
     recording_mbid: Optional[str] = None
     isrc: Optional[str] = None
     audio_path: str

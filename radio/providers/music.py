@@ -267,11 +267,17 @@ class MusicBrainzMeta:
         length = best.get("length") or (sorted(lengths)[len(lengths) // 2] if lengths else None)
         rel = self._pick_release([r for _, r, _ in scored], cjk=bool(CJK.search(ref.title + ref.artist)))
         album = (rel or {}).get("title") or ref.album
+        # the album's own year: earliest release in the chosen release group (an album can be reissued)
+        rg_id = ((rel or {}).get("release-group") or {}).get("id")
+        album_dates = [r2.get("date") for _, r, _ in scored for r2 in r.get("releases", [])
+                       if rg_id and ((r2.get("release-group") or {}).get("id") == rg_id) and year_of(r2.get("date"))]
+        album_year = min((year_of(d) for d in album_dates), default=year_of((rel or {}).get("date")))
         return MetaMatch(
             # names as the request wrote them when they are the same song (simplified stays simplified)
             title=ref.title if norm(ref.title) == norm(best.get("title")) else to_script(best.get("title"), ref.title),
             artist=ref.artist if norm(ref.artist) == norm(credit) else to_script(credit or ref.artist, ref.title),
             album=to_script(album, ref.title + ref.artist), earliest_year=earliest,
+            album_year=album_year if (rel or {}).get("title") else None,
             duration=round(length / 1000, 2) if length else None, recording_mbid=best.get("id"),
             release_mbid=(rel or {}).get("id"),
             release_group_mbid=((rel or {}).get("release-group") or {}).get("id"),
@@ -324,6 +330,7 @@ class MusicBrainzMeta:
             else to_script(best["artistName"], ref.title),
             album=to_script(best.get("collectionName"), ref.title + ref.artist),
             earliest_year=year_of(best.get("releaseDate")),
+            album_year=year_of(best.get("releaseDate")),  # iTunes dates the track by its collection
             duration=round(best["trackTimeMillis"] / 1000, 2) if best.get("trackTimeMillis") else None,
             isrc=None, score=1.0, cover_url=art.replace("100x100bb", "600x600bb") if art else None,
             source="itunes")
@@ -395,7 +402,9 @@ class LRCLibLyrics:
 
     def is_instrumental(self, title: str, artist: str, duration: Optional[float]) -> bool:
         rec = self._record(title, artist, duration)
-        return bool(rec and rec.get("instrumental"))
+        if not rec or (duration and rec.get("duration") and abs(rec["duration"] - duration) > self.max_dur_diff):
+            return False  # same rule as synced(): another edit can't vouch that this audio has no vocals
+        return bool(rec.get("instrumental"))
 
 
 # ---------------------------------------------------------------- Cover Art Archive (+ iTunes artwork)

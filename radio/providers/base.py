@@ -57,7 +57,8 @@ class MetaMatch:
     title: str
     artist: str
     album: Optional[str] = None
-    earliest_year: Optional[int] = None
+    earliest_year: Optional[int] = None  # the song's first release (singles count)
+    album_year: Optional[int] = None  # first release of the album named in `album`
     duration: Optional[float] = None
     recording_mbid: Optional[str] = None
     release_mbid: Optional[str] = None

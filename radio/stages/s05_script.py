@@ -14,6 +14,7 @@ def context(ep) -> dict:
     return {
         "plan": plan.model_dump(),
         "songs": [{"id": s.id, "title": s.title, "artist": s.artist, "album": s.album, "year": s.year,
+                   "album_year": s.album_year,
                    "first_vocal": s.analysis.first_vocal} for s in songs],
         "brief": {k: [i.model_dump() for i in v] for k, v in brief.items_by_track.items()},
     }
@@ -22,7 +23,9 @@ def context(ep) -> dict:
 def write_segments(ep, ctx: dict, only: list[str] | None = None, feedback: dict | None = None) -> Script:
     system, ver = system_prompt("ai-radio-host", FALLBACK_WRITER, ep.show.persona)
     user = ("# 本期策划\n" + json.dumps(ctx["plan"], ensure_ascii=False, indent=1) +
-            "\n\n# 核实过的歌单\n" + json.dumps(ctx["songs"], ensure_ascii=False, indent=1) +
+            "\n\n# 核实过的歌单\n（year = 这首歌最早发行的年份，单曲也算；album_year = 所在专辑发行的年份。"
+            "讲专辑时说专辑年份，单独讲歌时说歌的发行年份，两者不同时要说清是哪一个，比如“这首歌○○年先以单曲发行，"
+            "后来收进○○年的专辑”。）\n" + json.dumps(ctx["songs"], ensure_ascii=False, indent=1) +
             "\n\n# 资料卡（只能用这里的事实，引用时写进 card_refs）\n" + json.dumps(ctx["brief"], ensure_ascii=False, indent=1))
     if only:
         user += "\n\n# 只重写这些段，其他段不要输出\n" + json.dumps(only)

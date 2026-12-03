@@ -38,7 +38,7 @@ def verify_track(ep, trk: PlanTrack) -> tuple[VerifiedSong | None, str]:
     analysis = analyze(path, lyrics, instrumental=bool(is_inst and is_inst(match.title, match.artist, dur)))
     return VerifiedSong(
         id=trk.id, title=match.title, artist=match.artist, album=match.album or trk.album,
-        year=match.earliest_year or trk.year, recording_mbid=match.recording_mbid, isrc=match.isrc,
+        year=match.earliest_year or trk.year, album_year=match.album_year, recording_mbid=match.recording_mbid, isrc=match.isrc,
         audio_path=str(path), source_url=cands[0].url, cover_path=str(cover) if cover else None,
         lyrics=lyrics, analysis=analysis, section=trk.section), ""
 

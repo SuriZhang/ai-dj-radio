@@ -155,7 +155,8 @@ class MockMusicMeta:
             return None
         shape = _song_shape(ref.title, ref.artist)
         return MetaMatch(title=ref.title, artist=ref.artist, album=ref.album or f"{ref.title}（专辑）",
-                         earliest_year=ref.year or 2000 + _seed(ref.title) % 20, duration=shape["duration"],
+                         earliest_year=ref.year or 2000 + _seed(ref.title) % 20,
+                         album_year=ref.year or 2000 + _seed(ref.title) % 20, duration=shape["duration"],
                          recording_mbid=f"mock-{_seed(ref.title, ref.artist):08x}", score=1.0)
 
 
