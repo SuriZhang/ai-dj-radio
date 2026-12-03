@@ -365,3 +365,12 @@ def test_itunes_names_follow_the_request_script(web):
          ("itunes.apple.com/search", lambda q: True, 200, itunes)])
     m = MusicBrainzMeta({}).lookup(SongRef(title="旅行的意义", artist="陈绮贞"))
     assert (m.title, m.artist, m.album) == ("旅行的意义", "陈绮贞", "华丽的冒险")
+
+
+def test_musicbrainz_keeps_bracketed_parts_and_artist_apart(web):
+    mb = {"recordings": [rec("p1", "Song (Part 1)", "Band", 100000, "1990-01-01", "A"),
+                         rec("p2", "Song (Part 2)", "Band", 200000, "2000-01-01", "B"),
+                         rec("ob", "Song (Part 2)", "Other Band", 300000, "1980-01-01", "C")]}
+    web([("musicbrainz.org/ws/2/recording", lambda q: True, 200, mb)])
+    m = MusicBrainzMeta({}).lookup(SongRef(title="Song (Part 2)", artist="Band"))
+    assert m.recording_mbid == "p2" and m.duration == 200.0 and m.earliest_year == 2000 and m.album == "B"

@@ -229,13 +229,19 @@ class MusicBrainzMeta:
                        and not (rel.get("release-group") or {}).get("secondary-types") for rel in r.get("releases", []))
         # equally good matches: the original album recording, then the earliest one (not a compilation re-issue)
         # song identity first: an exact title beats a longer title that only contains it ("Stay" vs "Stay With Me")
-        scored.sort(key=lambda x: (-similar(x[1].get("title"), ref.title), -round(x[0], 1), not plain_album(x[1]),
+        # and bracketed qualifiers count when they match exactly ("Song (Part 2)" over "Song (Part 1)")
+        def exact(t):
+            return norm(t, keep_brackets=True) == norm(ref.title, keep_brackets=True)
+        scored.sort(key=lambda x: (-similar(x[1].get("title"), ref.title), not exact(x[1].get("title")),
+                                   -round(x[0], 1), not plain_album(x[1]),
                                    x[1].get("first-release-date") or "9999"))
         best_score, best, credit = scored[0]
         if best_score < self.min_score:
             return None
         # aggregate only recordings of the chosen song ("Stay With Me" must not lend "Stay" its year or album)
-        scored = [x for x in scored if norm(x[1].get("title")) == norm(best.get("title"))]
+        # and only the chosen artist's ("Other Band" must not lend "Band" its release)
+        scored = [x for x in scored if norm(x[1].get("title"), keep_brackets=True)
+                  == norm(best.get("title"), keep_brackets=True) and norm(x[2]) == norm(credit)]
         # the same song is often several recordings (remaster, compilation): earliest date over all of them
         # only real releases of the song count: official or promo, not compilations/live/bootlegs
         # (bootleg dates are guesses, and a compilation can carry a wrong or re-issue date)
