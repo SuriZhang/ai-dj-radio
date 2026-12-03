@@ -374,3 +374,11 @@ def test_musicbrainz_keeps_bracketed_parts_and_artist_apart(web):
     web([("musicbrainz.org/ws/2/recording", lambda q: True, 200, mb)])
     m = MusicBrainzMeta({}).lookup(SongRef(title="Song (Part 2)", artist="Band"))
     assert m.recording_mbid == "p2" and m.duration == 200.0 and m.earliest_year == 2000 and m.album == "B"
+
+
+def test_musicbrainz_exact_artist_beats_higher_api_score(web):
+    mb = {"recordings": [rec("ob", "Song", "Other Band", 300000, "1990-01-01", "C", score=100),
+                         rec("b", "Song", "Band", 200000, "2000-01-01", "B", score=50)]}
+    web([("musicbrainz.org/ws/2/recording", lambda q: True, 200, mb)])
+    m = MusicBrainzMeta({}).lookup(SongRef(title="Song", artist="Band"))
+    assert m.recording_mbid == "b" and m.artist == "Band" and m.duration == 200.0

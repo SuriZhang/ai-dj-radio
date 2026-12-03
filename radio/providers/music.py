@@ -232,7 +232,11 @@ class MusicBrainzMeta:
         # and bracketed qualifiers count when they match exactly ("Song (Part 2)" over "Song (Part 1)")
         def exact(t):
             return norm(t, keep_brackets=True) == norm(ref.title, keep_brackets=True)
+        def artist_sim(r, credit):
+            names = [credit] + [c.get("artist", {}).get("name", "") for c in r.get("artist-credit", [])]
+            return max(similar(n, ref.artist) for n in names)
         scored.sort(key=lambda x: (-similar(x[1].get("title"), ref.title), not exact(x[1].get("title")),
+                                   -artist_sim(x[1], x[2]),
                                    -round(x[0], 1), not plain_album(x[1]),
                                    x[1].get("first-release-date") or "9999"))
         best_score, best, credit = scored[0]
