@@ -221,6 +221,8 @@ class MusicBrainzMeta:
         best_score, best, credit = scored[0]
         if best_score < self.min_score:
             return None
+        # aggregate only recordings of the chosen song ("Stay With Me" must not lend "Stay" its year or album)
+        scored = [x for x in scored if norm(x[1].get("title")) == norm(best.get("title"))]
         # the same song is often several recordings (remaster, compilation): earliest date over all of them
         # only real releases of the song count: official or promo, not compilations/live/bootlegs
         # (bootleg dates are guesses, and a compilation can carry a wrong or re-issue date)
@@ -337,6 +339,7 @@ class LRCLibLyrics:
         # /get needs an exact match; /search is fuzzy, so check title, artist and length ourselves
         hits = self.http.get_json(f"{self.BASE}/search", {"track_name": title, "artist_name": artist}) or []
         ok = [h for h in hits if similar(h.get("trackName"), title) >= 0.8
+              and not version_words(f"{h.get('trackName', '')} {h.get('albumName', '')}", title, artist)
               and similar(h.get("artistName"), artist) >= 0.8
               and (not duration or not h.get("duration") or abs(h["duration"] - duration) <= self.max_dur_diff)]
         ok.sort(key=lambda h: (not h.get("syncedLyrics"), abs((h.get("duration") or 0) - (duration or 0))))

@@ -292,3 +292,20 @@ def test_version_words_handle_traditional_script_and_artist_names():
     assert version_words("鋼琴版 海闊天空", "海阔天空") == ["钢琴版"]
     assert version_words("DJ Snake - Let Me Love You ft. Justin Bieber", "Let Me Love You", "DJ Snake") == []
     assert version_words("DJ Snake - Let Me Love You (Live)", "Let Me Love You", "DJ Snake") == ["live"]
+
+
+def test_musicbrainz_aggregates_only_the_chosen_song(web):
+    mb = {"recordings": [rec("r-stay", "Stay", "Band", 200000, "2000-03-01", "Stay Album"),
+                         rec("r-swm", "Stay With Me", "Band", 210000, "1990-01-01", "Old Album")]}
+    web([("musicbrainz.org/ws/2/recording", lambda q: True, 200, mb)])
+    m = MusicBrainzMeta({}).lookup(SongRef(title="Stay", artist="Band"))
+    assert m.recording_mbid == "r-stay" and m.earliest_year == 2000 and m.album == "Stay Album"
+
+
+def test_lrclib_search_skips_instrumental_versions(web):
+    web([("lrclib.net/api/search", lambda q: True, 200, [
+        {"trackName": "Stay (Instrumental)", "artistName": "Band", "duration": 200, "instrumental": True},
+        {"trackName": "Stay", "artistName": "Band", "duration": 201, "instrumental": False, "syncedLyrics": LRC}])])
+    lib = LRCLibLyrics({})
+    assert not lib.is_instrumental("Stay", "Band", 200.0)
+    assert lib.synced("Stay", "Band", 200.0)
