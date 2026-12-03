@@ -527,6 +527,9 @@ def score_candidate(c: AudioCandidate, ref: SongRef, expected: Optional[float]) 
     title_sim = similar(c.title, ref.title)
     if title_sim < 0.8:
         return -100.0
+    full = norm(ref.title, keep_brackets=True)
+    if full != norm(ref.title) and full not in norm(c.title, keep_brackets=True):
+        return -100.0  # the request's bracketed qualifier ("Part 2") must be in the upload's title
     channel = c.channel or ""
     artist = norm(ref.artist)
     if channel.endswith("- Topic"):

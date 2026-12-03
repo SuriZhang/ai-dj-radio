@@ -413,3 +413,10 @@ def test_lrclib_and_itunes_keep_bracketed_parts_apart(web):
     assert LRCLibLyrics({}).synced("Song (Part 2)", "Band", 200.0)[0].text == "第一句"
     m = MusicBrainzMeta({}).lookup(SongRef(title="Song (Part 2)", artist="Band"))
     assert m.title == "Song (Part 2)" and m.duration == 200.0
+
+
+def test_audio_candidate_keeps_bracketed_qualifier():
+    ref = SongRef(title="Song (Part 2)", artist="Band")
+    p1 = AudioCandidate("u1", "Song (Part 1)", "Band - Topic", 200.0)
+    p2 = AudioCandidate("u2", "Song (Part 2)", "Band - Topic", 201.0)
+    assert score_candidate(p1, ref, 200.0) == -100 and score_candidate(p2, ref, 200.0) > 3
