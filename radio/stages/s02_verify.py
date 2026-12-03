@@ -1,10 +1,11 @@
 """S2 song verification: lock identity + earliest year, find playable audio, lyrics, cover, analysis.
 
 Failing tracks go back to the planner for replacement (max `retries.song_replace_rounds`).
-Backends come from providers.yaml `music:` (mock now; MusicBrainz / yt-dlp / LRCLIB in M2).
+Backends come from providers.yaml `music:` (mock offline; musicbrainz / ytdlp / lrclib / coverartarchive).
 """
 from __future__ import annotations
 
+from ..audio import probe_duration
 from ..mix.analysis import analyze
 from ..schemas import Plan, PlanTrack, SongRef, SongsFile, VerifiedSong
 from . import s01_plan
@@ -27,15 +28,17 @@ def verify_track(ep, trk: PlanTrack) -> tuple[VerifiedSong | None, str]:
     audio_dir = ep.library / "audio_cache"
     audio_dir.mkdir(parents=True, exist_ok=True)
     path = source.download(cands[0], audio_dir)
-    lyrics = lyr.synced(match.title, match.artist, match.duration)
+    # look lyrics up by the length of the audio we will actually play (LRC timings are per edit)
+    dur = probe_duration(path)
+    lyrics = lyr.synced(match.title, match.artist, dur)
     cover_dir = ep.library / "cover_cache"
     cover_dir.mkdir(parents=True, exist_ok=True)
     cover = cov.cover(match, cover_dir)
     is_inst = getattr(lyr, "is_instrumental", None)
-    analysis = analyze(path, lyrics, instrumental=bool(is_inst and is_inst(match.title, match.artist, match.duration)))
+    analysis = analyze(path, lyrics, instrumental=bool(is_inst and is_inst(match.title, match.artist, dur)))
     return VerifiedSong(
         id=trk.id, title=match.title, artist=match.artist, album=match.album or trk.album,
-        year=match.earliest_year or trk.year, recording_mbid=match.recording_mbid, isrc=match.isrc,
+        year=match.earliest_year or trk.year, album_year=match.album_year, recording_mbid=match.recording_mbid, isrc=match.isrc,
         audio_path=str(path), source_url=cands[0].url, cover_path=str(cover) if cover else None,
         lyrics=lyrics, analysis=analysis, section=trk.section), ""
 

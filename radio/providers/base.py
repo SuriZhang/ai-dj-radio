@@ -57,12 +57,16 @@ class MetaMatch:
     title: str
     artist: str
     album: Optional[str] = None
-    earliest_year: Optional[int] = None
+    earliest_year: Optional[int] = None  # the song's first release (singles count)
+    album_year: Optional[int] = None  # first release of the album named in `album`
     duration: Optional[float] = None
     recording_mbid: Optional[str] = None
     release_mbid: Optional[str] = None
     isrc: Optional[str] = None
     score: float = 0.0
+    release_group_mbid: Optional[str] = None
+    cover_url: Optional[str] = None  # direct artwork URL when the metadata source has one (iTunes)
+    source: str = ""  # musicbrainz | itunes | mock
 
 
 class MusicMetaBackend(Protocol):

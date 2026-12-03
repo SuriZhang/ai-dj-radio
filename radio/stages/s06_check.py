@@ -57,7 +57,8 @@ def check_segment(seg, brief_ids: set[str], song_years: set[int], cfg: dict) -> 
 def run_checks(ep, script: Script) -> Checks:
     brief = ep.read("brief.json", Brief)
     brief_ids = {i.id for items in brief.items_by_track.values() for i in items}
-    years = {s.year for s in ep.read("songs.json", SongsFile).songs if s.year}
+    songs = ep.read("songs.json", SongsFile).songs
+    years = {y for s in songs for y in (s.year, s.album_year) if y}
     issues = [i for seg in script.segments for i in check_segment(seg, brief_ids, years, ep.show.text)]
     return Checks(issues=issues, passed=not any(i.severity == "error" for i in issues))
 

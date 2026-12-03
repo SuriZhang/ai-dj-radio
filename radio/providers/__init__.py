@@ -36,6 +36,10 @@ MUSIC_KINDS = {
     "lyrics.none": "radio.providers.mock:NoLyrics",
     "cover.mock": "radio.providers.mock:MockCover",
     "cover.none": "radio.providers.mock:NoCover",
+    "meta.musicbrainz": "radio.providers.music:MusicBrainzMeta",
+    "source.ytdlp": "radio.providers.music:YtDlpSource",
+    "lyrics.lrclib": "radio.providers.music:LRCLibLyrics",
+    "cover.coverartarchive": "radio.providers.music:CoverArtArchive",
 }
 
 
@@ -185,6 +189,6 @@ class Providers:
         if key not in self._other:
             path = MUSIC_KINDS.get(kind) or mcfg.get("class")
             if not path:
-                raise ProviderError(f"unknown music backend '{kind}' (M2 adds musicbrainz/ytdlp/lrclib)")
+                raise ProviderError(f"unknown music backend '{kind}' ")
             self._other[key] = _load(path)(mcfg, self.episode)
         return self._other[key]

@@ -23,11 +23,10 @@ def analyze(audio_path: Path, lyrics: list[LyricLine], instrumental: bool = Fals
         if lines:
             first = lines[0].t
             last_end = min(dur, lines[-1].t + LAST_LINE_HOLD_S)
-            # cross-check with energy: if the LRC is from another edit, timestamps lie (video plan §5)
-            est = energy_vocal_bounds(data)
-            if est[0] is None or abs(est[0] - first) < 6.0:
-                return SongAnalysis(duration=round(dur, 3), first_vocal=round(first, 2),
-                                    last_vocal_end=round(last_end, 2), lufs=round(loud, 2), vocal_source="lrc")
+            # the lyrics backend already rejected LRCs from another edit (length check). Trust them over the
+            # energy estimate, which on real mixes marks nearly the whole song as vocal.
+            return SongAnalysis(duration=round(dur, 3), first_vocal=round(first, 2),
+                                last_vocal_end=round(last_end, 2), lufs=round(loud, 2), vocal_source="lrc")
     first, last_end = energy_vocal_bounds(data)
     return SongAnalysis(duration=round(dur, 3), first_vocal=first, last_vocal_end=last_end, lufs=round(loud, 2),
                         vocal_source="energy" if first is not None else "none")
