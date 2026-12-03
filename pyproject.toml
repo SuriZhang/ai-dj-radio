@@ -4,7 +4,7 @@ version = "0.2.0"
 requires-python = ">=3.11"
 
 [tool.setuptools.packages.find]
-include = ["radio*"]   # the repo root also holds data/, demo/, backend/ ... which are not packages to install
+include = ["radio*"]   # editable install only (pip install -e .): skills/, config/, shows/, regression/ are read from the checkout
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

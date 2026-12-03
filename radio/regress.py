@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import string
 import time
 from pathlib import Path
@@ -27,6 +28,7 @@ from .cost import CostLedger
 from .prompts import skill_text, system_prompt
 from .providers import ProviderError, Providers
 from .schemas import Model
+from .text.batched import write_in_batches
 from .text.metrics import report, split_segments
 
 CASES_DIR = REPO_ROOT / "regression" / "cases"
@@ -96,10 +98,26 @@ class _Run:
         self.cost = CostLedger(out / "cost.json", budget)
 
 
+def parse_mode(mode: str) -> int:
+    """'whole' -> 0, 'batch3' -> 3 (segments per call)."""
+    if mode == "whole":
+        return 0
+    m = re.fullmatch(r"batch(\d+)", mode)
+    if not m or int(m.group(1)) < 1:
+        raise ValueError(f"unknown writer mode {mode!r}: use whole or batchN (e.g. batch3)")
+    return int(m.group(1))
+
+
 def run_regression(providers_cfg: dict, *, cases: list[str] | None = None, samples: int = 1,
-                   out_dir: Path | None = None, seed: int | None = None) -> dict:
-    if not 1 <= samples < len(string.ascii_uppercase):  # one blind label per version, reference included
-        raise ValueError(f"samples must be 1–{len(string.ascii_uppercase) - 1}, got {samples}")
+                   out_dir: Path | None = None, seed: int | None = None,
+                   modes: list[str] | None = None) -> dict:
+    """`modes` lists how the new scripts are written (whole episode in one call, or batchN); with
+    more than one, every mode's samples go into the same blind ranking so they can be compared."""
+    modes = modes or ["whole"]
+    batches = {m: parse_mode(m) for m in modes}
+    n_new = samples * len(modes)
+    if samples < 1 or n_new >= len(string.ascii_uppercase):  # one blind label per version, reference included
+        raise ValueError(f"samples × modes must be 1–{len(string.ascii_uppercase) - 1}, got {n_new}")
     selected = list_cases(cases)  # unknown names fail here, before anything is written or spent
     _, ver = skill_text("ai-radio-host")
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -119,20 +137,30 @@ def run_regression(providers_cfg: dict, *, cases: list[str] | None = None, sampl
         persona = (case / "persona.md").read_text(encoding="utf-8") if (case / "persona.md").exists() else ""
         w_system, _ = system_prompt("ai-radio-host", "", persona, pipeline=False)
         versions = {"reference": (case / "reference.md").read_text(encoding="utf-8")}
-        failed = []
-        for k in range(samples):
-            try:
-                text = writer.complete(w_system, inputs, stage=f"regress:{case.name}",
-                                       context={"case": case.name, "inputs": inputs, "sample": k}).text
-            except ProviderError as e:  # e.g. every attempt was cut off at max_tokens
-                failed.append(f"new{k + 1}: {e}")
-                continue
-            (out / f"{case.name}-{k + 1}.md").write_text(text, encoding="utf-8")
-            if not split_segments(text):
-                failed.append(f"new{k + 1}: no 【第N段】 segments in the reply")
-                continue
-            versions[f"new{k + 1}"] = text
-        metrics = {name: report(text) for name, text in versions.items()}
+        failed, costs = [], {}
+        for mode, batch in batches.items():
+            for k in range(samples):
+                name = f"new{k + 1}" if modes == ["whole"] else f"{mode}-{k + 1}"
+                ctx = {"case": case.name, "inputs": inputs, "sample": k, "mode": mode}
+                before = run.cost.total
+                try:
+                    if batch:
+                        text = write_in_batches(writer, w_system, inputs, batch=batch,
+                                                stage=f"regress:{case.name}", context=ctx)
+                    else:
+                        text = writer.complete(w_system, inputs, stage=f"regress:{case.name}", context=ctx).text
+                except ProviderError as e:  # e.g. every attempt was cut off at max_tokens
+                    failed.append(f"{name}: {e}")
+                    continue
+                finally:
+                    costs[name] = round(run.cost.total - before, 4)
+                fname = f"{case.name}-{k + 1}.md" if modes == ["whole"] else f"{case.name}-{name}.md"
+                (out / fname).write_text(text, encoding="utf-8")
+                if not split_segments(text):
+                    failed.append(f"{name}: no 【第N段】 segments in the reply")
+                    continue
+                versions[name] = text
+        metrics = {name: dict(report(text), cost_usd=costs.get(name, 0.0)) for name, text in versions.items()}
         if failed:
             # a broken sample says nothing about the skill; report it instead of letting the judge veto it
             results["cases"][case.name] = {"error": failed, "worse_than_reference": False,
@@ -159,6 +187,8 @@ def run_regression(providers_cfg: dict, *, cases: list[str] | None = None, sampl
 
     (out / "blind-key.json").write_text(json.dumps(blind, ensure_ascii=False, indent=1), encoding="utf-8")
     results["errors"] = [n for n, c in results["cases"].items() if c.get("error")]
+    if len(modes) > 1:
+        results["modes"] = _mode_summary(results, modes)
     results["passed"] = not results["errors"] and not any(c["worse_than_reference"]
                                                           for c in results["cases"].values())
     results["cost_usd"] = run.cost.total
@@ -169,7 +199,22 @@ def run_regression(providers_cfg: dict, *, cases: list[str] | None = None, sampl
 
 
 def _short(m: dict) -> dict:
-    return {k: m[k] for k in ("segments", "chars", "mean_sec", "markers", "repeated_6grams")}
+    return {k: m[k] for k in ("segments", "chars", "mean_sec", "markers", "repeated_6grams", "cost_usd") if k in m}
+
+
+def _mode_summary(r: dict, modes: list[str]) -> dict:
+    """Per writer mode: mean rank (1 = best, over cases × perspectives), failures, writing cost."""
+    out = {}
+    for mode in modes:
+        ranks, fails, cost = [], 0, 0.0
+        for c in r["cases"].values():
+            fails += sum(1 for e in c.get("error", []) if e.startswith(f"{mode}-"))
+            cost += sum(m.get("cost_usd", 0.0) for v, m in c["metrics"].items() if v.startswith(f"{mode}-"))
+            for ranking in c.get("rankings", {}).values():
+                ranks += [i + 1 for i, v in enumerate(ranking) if v.startswith(f"{mode}-")]
+        out[mode] = {"mean_rank": round(sum(ranks) / len(ranks), 2) if ranks else None,
+                     "failures": fails, "writer_cost_usd": round(cost, 4)}
+    return out
 
 
 def _results_md(r: dict) -> str:
@@ -183,10 +228,14 @@ def _results_md(r: dict) -> str:
             continue
         lines.append(f"| {name} | {' > '.join(c['rankings']['listener'])} | {' > '.join(c['rankings']['director'])} "
                      f"| {'是' if c['worse_than_reference'] else '否'} |")
+    if r.get("modes"):
+        lines += ["", "## 写法对比（平均名次越小越好，参考稿也参与排名）", "", "| 写法 | 平均名次 | 失败 | 写稿花费 USD |",
+                  "|---|---|---|---|"]
+        lines += [f"| {m} | {v['mean_rank']} | {v['failures']} | {v['writer_cost_usd']} |" for m, v in r["modes"].items()]
     lines += ["", f"结论：{'通过' if r['passed'] else '没通过'}（每个用例至少有一份新稿在一个视角不输给参考）。", "",
-              "## 自动指标", "", "| 用例 | 版本 | 段数 | 字数 | 平均秒数 | 6 字重复 | 套话类 |", "|---|---|---|---|---|---|---|"]
+              "## 自动指标", "", "| 用例 | 版本 | 段数 | 字数 | 平均秒数 | 6 字重复 | 套话类 | 花费 USD |", "|---|---|---|---|---|---|---|---|"]
     for name, c in r["cases"].items():
         for v, m in c["metrics"].items():
             lines.append(f"| {name} | {v} | {m['segments']} | {m['chars']} | {m['mean_sec']} | "
-                         f"{m['repeated_6grams']} | {sum(m['markers'].values())} |")
+                         f"{m['repeated_6grams']} | {sum(m['markers'].values())} | {m.get('cost_usd', '')} |")
     return "\n".join(lines) + "\n"

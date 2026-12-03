@@ -125,13 +125,15 @@ def main(argv=None) -> None:
     g.add_argument("--providers")
     g.add_argument("--out")
     g.add_argument("--seed", type=int)
+    g.add_argument("--modes", help="how new scripts are written, comma-separated: whole, batchN (e.g. whole,batch3)")
     a = p.parse_args(argv)
     if a.cmd == "regress":
         from .regress import InvalidRanking, run_regression
         try:
             res = run_regression(load_providers(Path(a.providers) if a.providers else None),
                                  cases=a.cases.split(",") if a.cases else None, samples=a.samples,
-                                 out_dir=Path(a.out) if a.out else None, seed=a.seed)
+                                 out_dir=Path(a.out) if a.out else None, seed=a.seed,
+                                 modes=a.modes.split(",") if a.modes else None)
         except (ValueError, InvalidRanking) as e:
             print(f"regress failed: {e}", file=sys.stderr)
             sys.exit(2)
