@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from ..providers import ProviderError
 from .metrics import split_segments
 
 DONE = "【全文完】"
@@ -37,8 +38,9 @@ def write_in_batches(llm, system: str, inputs: str, *, batch: int, stage: str, c
         first = _HEAD.search(text)
         new = text[first.start():] if first else ""  # drop any preamble before the first segment
         if not split_segments(new):
-            break  # nothing more came back: treat what we have as the whole script
+            # a reply with no segments before 【全文完】 leaves the script unfinished; never pass on a prefix
+            raise ProviderError(f"batch {rnd + 1} (from segment {start}) returned no segments before {DONE}")
         written = (written + "\n\n" + new).strip()
         if done:
-            break
-    return written
+            return written
+    raise ProviderError(f"no {DONE} after {max_rounds} batches")
