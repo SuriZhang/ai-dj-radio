@@ -202,3 +202,20 @@ def test_musicbrainz_reads_further_pages_for_famous_songs(web):
          ("musicbrainz.org", lambda q: q.get("offset") == "100", 200, page2)])
     m = MusicBrainzMeta({}).lookup(SongRef(title="Wonderwall", artist="Oasis"))
     assert m.album == "(What's the Story) Morning Glory?" and m.earliest_year == 1995
+
+
+def test_promo_and_various_artists_releases_are_not_the_album(web):
+    promo = rec("p", "Wonderwall", "Oasis", 259000, "1995-09-01", "Sound Check Volume 2", status="Promotion")
+    va = rec("v", "Wonderwall", "Oasis", 259000, "1995-09-15", "Now 32")
+    va["releases"][0]["artist-credit"] = [{"name": "Various Artists"}]
+    orig = rec("o", "Wonderwall", "Oasis", 258000, "1995-10-02", "(What's the Story) Morning Glory?")
+    web([("musicbrainz.org", lambda q: True, 200, {"count": 3, "recordings": [promo, va, orig]})])
+    m = MusicBrainzMeta({}).lookup(SongRef(title="Wonderwall", artist="Oasis"))
+    assert m.album == "(What's the Story) Morning Glory?"
+    assert m.earliest_year == 1995
+
+
+def test_display_text_uses_phrase_aware_conversion(web):
+    web([("lrclib.net/api/get", lambda q: True, 200,
+          {"trackName": "晴天", "artistName": "周杰伦", "duration": 270, "syncedLyrics": "[00:32.77]從出生那年就飄著\n"})])
+    assert LRCLibLyrics({}).synced("晴天", "周杰伦", 270)[0].text == "从出生那年就飘着"

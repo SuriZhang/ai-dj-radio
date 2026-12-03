@@ -28,9 +28,10 @@ DEFAULT_UA = "radio-pipeline/0.1"  # set MUSICBRAINZ_USER_AGENT in .env (MusicBr
 # ---------------------------------------------------------------- text matching
 try:
     from opencc import OpenCC
-    _T2S = OpenCC("t2s")
+    _T2S = OpenCC("t2s")  # character level: for matching
+    _TW2SP = OpenCC("tw2sp")  # Taiwan usage with phrases (飄著 -> 飘着): for text people read
 except Exception:  # noqa: BLE001 - optional: without it, traditional/simplified won't match
-    _T2S = None
+    _T2S = _TW2SP = None
 
 _BRACKETS = re.compile(r"[\(\[（【].*?[\)\]）】]")
 _PUNCT = re.compile(r"[\s\-_'\"’‘“”.,!?，。！？、:：;；/&·・~～]+")
@@ -79,7 +80,7 @@ def to_script(text: str | None, like: str) -> str | None:
     """Convert traditional to simplified when the request was written in simplified Chinese."""
     if not text or _T2S is None or not CJK.search(like or ""):
         return text
-    return _T2S.convert(text) if _T2S.convert(like) == like else text
+    return _TW2SP.convert(text) if _T2S.convert(like) == like else text
 
 
 def year_of(date: str | None) -> Optional[int]:
@@ -241,12 +242,16 @@ class MusicBrainzMeta:
         """
         rels = [rel for r in recs for rel in (r.get("releases") or [])]
 
+        def various(r):
+            return any(norm(c.get("name")) in ("variousartists", "群星", "合辑")
+                       for c in r.get("artist-credit") or [])
+
         def key(r):
             rg = r.get("release-group") or {}
-            kind = 0 if rg.get("primary-type") == "Album" and not rg.get("secondary-types") else \
-                1 if rg.get("primary-type") in ("Single", "EP") and not rg.get("secondary-types") else 2
-            return (kind, r.get("status") not in (None, "Official"),
-                    cjk and not CJK.search(r.get("title") or ""), r.get("date") or "9999")
+            own = not rg.get("secondary-types") and r.get("status") in (None, "Official") and not various(r)
+            kind = 0 if own and rg.get("primary-type") == "Album" else \
+                1 if own and rg.get("primary-type") in ("Single", "EP") else 2  # promos, VA samplers, compilations
+            return (kind, cjk and not CJK.search(r.get("title") or ""), r.get("date") or "9999")
         return sorted(rels, key=key)[0] if rels else None
 
     # ---- iTunes (no login; one market's catalogue, release dates are not always the first release)
