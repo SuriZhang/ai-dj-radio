@@ -37,18 +37,18 @@ def test_full_episode_offline(tmp_path, monkeypatch):
     for f in ["final.mp3", "episode.mp4", "publish/manifest.json", "publish/subtitles.srt", "publish/cover.png",
               "chapters.json", "timeline.json", "visual.json"]:
         assert ep.exists(f), f
-    tl = json.loads(ep.p("timeline.json").read_text())
+    tl = json.loads(ep.p("timeline.json").read_text(encoding="utf-8"))
     used = {p["strategy"] for p in tl["placements"]}
     assert len(used) >= 4, used  # plan P0 #7: a knowledge episode uses at least four strategies
-    checks = json.loads(ep.p("audio_checks.json").read_text())
+    checks = json.loads(ep.p("audio_checks.json").read_text(encoding="utf-8"))
     assert checks["passed"], checks["issues"]
-    manifest = json.loads(ep.p("publish/manifest.json").read_text())
+    manifest = json.loads(ep.p("publish/manifest.json").read_text(encoding="utf-8"))
     assert manifest["ai_label"]["required"] is True
     # the AI label never leaks into the show itself
-    script = ep.p("script.json").read_text()
+    script = ep.p("script.json").read_text(encoding="utf-8")
     assert "AI" not in script and "人工智能" not in script
     # songs play in full
-    songs = {s["id"]: s for s in json.loads(ep.p("songs.json").read_text())["songs"]}
+    songs = {s["id"]: s for s in json.loads(ep.p("songs.json").read_text(encoding="utf-8"))["songs"]}
     for c in tl["clips"]:
         if c["track"] == "music":
             assert c["src_in"] == 0 and abs(c["src_out"] - songs[c["meta"]["song"]]["analysis"]["duration"]) < 1e-6
@@ -58,7 +58,7 @@ def test_full_episode_offline(tmp_path, monkeypatch):
     assert ep.p("plan.json").stat().st_mtime == plan_mtime
     assert not ep.exists("episode.mp4")  # later outputs were cleared by --from
     # cost ledger written per call
-    cost = json.loads(ep.p("cost.json").read_text())
+    cost = json.loads(ep.p("cost.json").read_text(encoding="utf-8"))
     assert {"planner", "writer", "tts"} <= set(cost["summary"]["by_role"])
 
 
@@ -78,7 +78,7 @@ def test_missing_song_is_replaced_by_planner(tmp_path):
     prov = offline_providers(music={"meta": {"kind": "mock", "missing": ["山丘"]}})
     ep = make_ep(tmp_path, prov)
     run(ep, to="S2")
-    songs = json.loads(ep.p("songs.json").read_text())
+    songs = json.loads(ep.p("songs.json").read_text(encoding="utf-8"))
     assert "山丘" not in [s["title"] for s in songs["songs"]]
     assert songs["rejected"][0]["title"] == "山丘"
     assert len(songs["songs"]) == 4
@@ -91,7 +91,7 @@ def test_budget_cap_stops_the_run(tmp_path):
     with pytest.raises(StageFailed) as e:
         run(ep, to="S1")
     assert isinstance(e.value.__cause__, BudgetExceeded)
-    assert json.loads(ep.p("state.json").read_text())["stages"]["S1"]["status"] == "failed"
+    assert json.loads(ep.p("state.json").read_text(encoding="utf-8"))["stages"]["S1"]["status"] == "failed"
 
 
 def test_unknown_role_is_a_config_error(tmp_path):

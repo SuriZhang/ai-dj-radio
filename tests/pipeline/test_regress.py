@@ -20,7 +20,7 @@ def test_regress_offline_writes_run(tmp_path):
     for f in ["R1-1.md", "R1-2.md", "R5-1.md", "blind-key.json", "results.json", "RESULTS.md",
               "R1-listener.json", "R1-director.json", "cost.json"]:
         assert (out / f).exists(), f
-    key = json.loads((out / "blind-key.json").read_text())
+    key = json.loads((out / "blind-key.json").read_text(encoding="utf-8"))
     assert set(key["R1"].values()) == {"reference", "new1", "new2"}
     # the mock judge ranks labels alphabetically, so the verdict follows the shuffled labels
     for name, c in res["cases"].items():

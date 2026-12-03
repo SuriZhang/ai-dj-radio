@@ -54,7 +54,7 @@ def run(ep: Episode, from_: str | None = None, to: str | None = None) -> dict:
     start_i = ids.index(from_) if from_ else 0
     end_i = ids.index(to) if to else len(ids) - 1
     state_path = ep.p("state.json")
-    state = json.loads(state_path.read_text()) if state_path.exists() else {"stages": {}}
+    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {"stages": {}}
     if from_:
         for s in all_stages[start_i:]:
             ep.clear(s.outputs)
