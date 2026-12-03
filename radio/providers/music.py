@@ -174,8 +174,15 @@ class MusicBrainzMeta:
     # ---- MusicBrainz
     def _search(self, title: str, artist: str) -> list[dict]:
         q = f'recording:"{title}" AND artist:"{artist}"'
-        body = self.http.get_json(f"{MB}/recording", {"query": q, "fmt": "json", "limit": 50}) or {}
-        return body.get("recordings", [])
+        out: list[dict] = []
+        # famous songs have 100+ recordings (live, demos, compilations); the original album one can rank low
+        for page in range(int(self.cfg.get("max_pages", 3))):
+            body = self.http.get_json(f"{MB}/recording", {"query": q, "fmt": "json", "limit": 100,
+                                                          "offset": page * 100}) or {}
+            out += body.get("recordings", [])
+            if len(out) >= int(body.get("count", 0)) or not body.get("recordings"):
+                break
+        return out
 
     def _musicbrainz(self, ref: SongRef) -> Optional[MetaMatch]:
         recs = self._search(ref.title, ref.artist)
@@ -321,7 +328,9 @@ class LRCLibLyrics:
             return []
         if duration and rec.get("duration") and abs(rec["duration"] - duration) > self.max_dur_diff:
             return []  # timestamps from another edit would put talk on the vocals
-        return [ln for ln in parse_lrc(rec.get("syncedLyrics") or "")
+        # shown as subtitles: same script as the request (simplified request -> simplified lyrics)
+        return [LyricLine(t=ln.t, text=to_script(ln.text, title + artist))
+                for ln in parse_lrc(rec.get("syncedLyrics") or "")
                 if ln.text.strip() and not is_credit_line(ln.text, title, artist)]
 
     def is_instrumental(self, title: str, artist: str, duration: Optional[float]) -> bool:

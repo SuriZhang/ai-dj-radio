@@ -185,3 +185,20 @@ def test_lrc_credit_lines_are_not_vocals(web):
           {"trackName": "晴天", "artistName": "周杰倫", "duration": 270, "syncedLyrics": lrc})])
     lines = LRCLibLyrics({}).synced("晴天", "周杰倫", 270)
     assert [ln.t for ln in lines] == [28.4]
+
+
+def test_lyrics_follow_the_script_of_the_request(web):
+    web([("lrclib.net/api/get", lambda q: True, 200,
+          {"trackName": "晴天", "artistName": "周杰伦", "duration": 270, "syncedLyrics": "[00:28.40]故事的小黃花\n"})])
+    assert LRCLibLyrics({}).synced("晴天", "周杰伦", 270)[0].text == "故事的小黄花"
+
+
+def test_musicbrainz_reads_further_pages_for_famous_songs(web):
+    page1 = {"count": 150, "recordings": [rec(f"c{i}", "Wonderwall", "Oasis", 259000, "2009-01-01", "Eden Project 2009",
+                                              secondary=["Compilation"]) for i in range(100)]}
+    page2 = {"count": 150, "recordings": [rec("orig", "Wonderwall", "Oasis", 258000, "1995-10-02",
+                                              "(What's the Story) Morning Glory?")]}
+    web([("musicbrainz.org", lambda q: q.get("offset") == "0", 200, page1),
+         ("musicbrainz.org", lambda q: q.get("offset") == "100", 200, page2)])
+    m = MusicBrainzMeta({}).lookup(SongRef(title="Wonderwall", artist="Oasis"))
+    assert m.album == "(What's the Story) Morning Glory?" and m.earliest_year == 1995
