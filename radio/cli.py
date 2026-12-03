@@ -4,6 +4,7 @@
     python -m radio run  EP_DIR --show shows/knowledge [--from S5] [--to S8] [--providers config/providers.yaml]
     python -m radio demo [EP_DIR]          # offline end-to-end run with mock providers
     python -m radio stages
+    python -m radio verify-songs songs.json [--providers config/providers.yaml]   # S2 only, real APIs
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-from .config import REPO_ROOT, load_dotenv
+from .config import REPO_ROOT, ShowConfig, load_dotenv
 from .episode import Episode
 from .pipeline import StageFailed, run, stages
 from .schemas import EpisodeInput, SongRef
@@ -51,6 +52,46 @@ def cmd_run(a) -> int:
     return 0
 
 
+REAL_MUSIC = {"meta": {"kind": "musicbrainz"}, "source": {"kind": "ytdlp"}, "lyrics": {"kind": "lrclib"},
+              "cover": {"kind": "coverartarchive"}}
+
+
+def cmd_verify_songs(a) -> int:
+    """Run only S2 song verification on a list of songs and print what each backend found."""
+    from .config import load_providers
+    from .schemas import PlanTrack
+    from .stages.s02_verify import verify_track
+    cfg = load_providers(Path(a.providers) if a.providers else None)
+    if not a.providers:
+        cfg["music"] = REAL_MUSIC  # the offline profile would use mocks
+    out_dir = Path(a.out)
+    ep = Episode(out_dir, ShowConfig(Path(a.show)), cfg,
+                 Path(a.library) if a.library else None)
+    songs = json.loads(Path(a.songs).read_text(encoding="utf-8"))
+    report, ok = [], 0
+    for i, s in enumerate(songs, 1):
+        trk = PlanTrack(id=f"trk_{i:02d}", **s)
+        try:
+            song, why = verify_track(ep, trk)
+        except Exception as e:  # noqa: BLE001 - report and keep going: this is a probe
+            song, why = None, f"error: {e}"
+        row = {"in": s, "ok": song is not None, "why": why}
+        if song:
+            ok += 1
+            an = song.analysis
+            row.update(title=song.title, artist=song.artist, album=song.album, year=song.year,
+                       mbid=song.recording_mbid, source_url=song.source_url, cover=bool(song.cover_path),
+                       duration=an.duration, first_vocal=an.first_vocal, last_vocal_end=an.last_vocal_end,
+                       vocal_source=an.vocal_source, lyric_lines=len(song.lyrics))
+        report.append(row)
+        print(("OK  " if song else "NO  ") + f"{s.get('artist')} - {s.get('title')}: "
+              + (f"{song.year} | {song.album} | {an.duration:.0f}s | vocals {an.first_vocal}-{an.last_vocal_end} "
+                 f"({an.vocal_source}) | {song.source_url}" if song else why), flush=True)
+    (out_dir / "verify_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"{ok}/{len(songs)} verified; report: {out_dir / 'verify_report.json'}")
+    return 0 if ok == len(songs) else 1
+
+
 def main(argv=None) -> None:
     load_dotenv()
     p = argparse.ArgumentParser(prog="radio")
@@ -73,11 +114,19 @@ def main(argv=None) -> None:
     d.add_argument("ep_dir", nargs="?", default=str(REPO_ROOT / "episodes" / "demo" / "ep000"))
     d.add_argument("--to")
     sub.add_parser("stages")
+    v = sub.add_parser("verify-songs")
+    v.add_argument("songs", help="JSON list of {title, artist, album?, year?}")
+    v.add_argument("--providers")
+    v.add_argument("--show", default=str(REPO_ROOT / "shows" / "knowledge"))
+    v.add_argument("--out", default=str(REPO_ROOT / "episodes" / "_verify"))
+    v.add_argument("--library")
     a = p.parse_args(argv)
     if a.cmd == "new":
         cmd_new(a)
     elif a.cmd == "run":
         sys.exit(cmd_run(a))
+    elif a.cmd == "verify-songs":
+        sys.exit(cmd_verify_songs(a))
     elif a.cmd == "stages":
         for s in stages():
             print(f"{s.id:5} {s.name:16} -> {', '.join(s.outputs)}")

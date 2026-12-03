@@ -63,6 +63,9 @@ class MetaMatch:
     release_mbid: Optional[str] = None
     isrc: Optional[str] = None
     score: float = 0.0
+    release_group_mbid: Optional[str] = None
+    cover_url: Optional[str] = None  # direct artwork URL when the metadata source has one (iTunes)
+    source: str = ""  # musicbrainz | itunes | mock
 
 
 class MusicMetaBackend(Protocol):

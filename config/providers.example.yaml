@@ -39,11 +39,11 @@ tts:
     doubao:  {kind: doubao, app_id_env: DOUBAO_APP_ID, api_key_env: DOUBAO_ACCESS_KEY, resource_id: seed-tts-3.0}
     minimax: {kind: minimax, api_key_env: MINIMAX_API_KEY, group_id_env: MINIMAX_GROUP_ID, model: speech-2.8-hd}
 
-music:   # M2 adds: musicbrainz / ytdlp / lrclib / coverartarchive
-  meta:   {kind: mock}
-  source: {kind: mock}
-  lyrics: {kind: mock}
-  cover:  {kind: mock}
+music:   # these hosts are blocked in the cloud container: run on your own computer
+  meta:   {kind: musicbrainz, itunes_fallback: true, itunes_country: TW}   # User-Agent: MUSICBRAINZ_USER_AGENT in .env
+  source: {kind: ytdlp, search_results: 8}   # cookies_from_browser: chrome  (if YouTube asks to sign in)
+  lyrics: {kind: lrclib}
+  cover:  {kind: coverartarchive, size: 500}
 
 asr: {provider: whisper_local}   # M5
 

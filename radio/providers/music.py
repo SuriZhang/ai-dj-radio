@@ -1,0 +1,399 @@
+"""Real S2 backends: MusicBrainz (+ iTunes fallback), LRCLIB, yt-dlp, Cover Art Archive.
+
+All network access goes through `Http`, which rate-limits per host, sends a User-Agent, retries
+transient errors and caches JSON answers on disk (library/http_cache), so a rerun of an episode
+does not hit the APIs again. These hosts are not reachable from the cloud container: real runs
+happen on Suri's computer; tests feed recorded responses through `Http.fetch`.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import threading
+import time
+import unicodedata
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import urlencode, urlparse
+
+import requests
+
+from ..schemas import LyricLine, SongRef
+from .base import AudioCandidate, MetaMatch
+
+DEFAULT_UA = "radio-pipeline/0.1"  # set MUSICBRAINZ_USER_AGENT in .env (MusicBrainz asks for app name + contact)
+
+# ---------------------------------------------------------------- text matching
+try:
+    from opencc import OpenCC
+    _T2S = OpenCC("t2s")
+except Exception:  # noqa: BLE001 - optional: without it, traditional/simplified won't match
+    _T2S = None
+
+_BRACKETS = re.compile(r"[\(\[（【].*?[\)\]）】]")
+_PUNCT = re.compile(r"[\s\-_'\"’‘“”.,!?，。！？、:：;；/&·・~～]+")
+
+
+def norm(s: str | None, keep_brackets: bool = False) -> str:
+    """Comparable form: NFKC, lower-case, simplified Chinese, no punctuation (and no bracketed notes)."""
+    if not s:
+        return ""
+    s = unicodedata.normalize("NFKC", s).lower()
+    if _T2S:
+        s = _T2S.convert(s)
+    if not keep_brackets:
+        s = _BRACKETS.sub("", s)
+    return _PUNCT.sub("", s)
+
+
+def similar(a: str | None, b: str | None) -> float:
+    """1.0 equal, 0.8 one contains the other, else character-overlap ratio."""
+    x, y = norm(a), norm(b)
+    if not x or not y:
+        return 0.0
+    if x == y:
+        return 1.0
+    if x in y or y in x:
+        return 0.8
+    common = sum(min(x.count(c), y.count(c)) for c in set(x))
+    return 0.6 * common / max(len(x), len(y))
+
+
+VERSION_WORDS = ("live", "现场", "演唱会", "cover", "翻唱", "伴奏", "instrumental", "karaoke", "ktv", "remix",
+                 "dj", "sped up", "slowed", "8d", "reverb", "nightcore", "铃声", "片段", "女声版", "男声版",
+                 "acoustic", "demo", "钢琴版", "piano version")
+
+
+def version_words(text: str, allowed: str = "") -> list[str]:
+    """Words marking a non-original version, ignoring any that the requested title itself contains."""
+    t, a = (text or "").lower(), (allowed or "").lower()
+    return [w for w in VERSION_WORDS if re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", t) and w not in a]
+
+
+def year_of(date: str | None) -> Optional[int]:
+    m = re.match(r"(\d{4})", date or "")
+    return int(m.group(1)) if m else None
+
+
+# ---------------------------------------------------------------- HTTP
+class Http:
+    _locks: dict[str, threading.Lock] = {}
+    _last: dict[str, float] = {}
+
+    def __init__(self, cache_dir: Optional[Path], user_agent: Optional[str] = None, min_interval: dict | None = None,
+                 retries: int = 3, timeout: float = 20.0):
+        self.cache_dir = Path(cache_dir) if cache_dir else None
+        self.ua = user_agent or os.environ.get("MUSICBRAINZ_USER_AGENT") or DEFAULT_UA
+        self.min_interval = {"musicbrainz.org": 1.1, "coverartarchive.org": 0.2, "lrclib.net": 0.2,
+                             "itunes.apple.com": 3.0, **(min_interval or {})}
+        self.retries, self.timeout = retries, timeout
+
+    def _wait(self, host: str) -> None:
+        lock = self._locks.setdefault(host, threading.Lock())
+        with lock:
+            gap = self.min_interval.get(host, 0.0) - (time.monotonic() - self._last.get(host, 0.0))
+            if gap > 0:
+                time.sleep(gap)
+            self._last[host] = time.monotonic()
+
+    def fetch(self, url: str, *, binary: bool = False) -> tuple[int, Any]:
+        """(status, body). JSON bodies are parsed; 404 is an answer, not an error."""
+        host = urlparse(url).hostname or ""
+        err: Exception | None = None
+        for attempt in range(self.retries):
+            self._wait(host)
+            try:
+                r = requests.get(url, headers={"User-Agent": self.ua, "Accept": "application/json"},
+                                 timeout=self.timeout, allow_redirects=True)
+            except requests.RequestException as e:
+                err = e
+            else:
+                if r.status_code in (429, 500, 502, 503, 504):
+                    err = RuntimeError(f"{host} answered {r.status_code}")
+                else:
+                    if r.status_code >= 400:
+                        return r.status_code, None
+                    return r.status_code, (r.content if binary else r.json())
+            time.sleep(min(2 ** attempt, 8))
+        raise RuntimeError(f"GET {url} failed: {err}")
+
+    def get_json(self, base: str, params: dict | None = None) -> Optional[Any]:
+        """Cached JSON GET; None for 404."""
+        url = base + ("?" + urlencode(params) if params else "")
+        path = None
+        if self.cache_dir:
+            path = self.cache_dir / (hashlib.md5(url.encode()).hexdigest() + ".json")
+            if path.exists():
+                return json.loads(path.read_text(encoding="utf-8"))["body"]
+        status, body = self.fetch(url)
+        if path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"url": url, "status": status, "body": body}, ensure_ascii=False),
+                            encoding="utf-8")
+        return body
+
+
+def _http(cfg: dict, episode) -> Http:
+    lib = getattr(episode, "library", None)
+    return Http(Path(lib) / "http_cache" if lib else None, cfg.get("user_agent"), cfg.get("min_interval_s"))
+
+
+# ---------------------------------------------------------------- MusicBrainz (+ iTunes)
+MB = "https://musicbrainz.org/ws/2"
+
+
+class MusicBrainzMeta:
+    """Locks identity and the earliest release year across all studio recordings of the song."""
+    name = "musicbrainz"
+
+    def __init__(self, cfg: dict, episode=None):
+        self.cfg, self.http = cfg, _http(cfg, episode)
+        self.itunes = cfg.get("itunes_fallback", True)
+        self.min_score = float(cfg.get("min_score", 1.4))
+
+    def lookup(self, ref: SongRef) -> Optional[MetaMatch]:
+        return self._musicbrainz(ref) or (self._itunes(ref) if self.itunes else None)
+
+    # ---- MusicBrainz
+    def _search(self, title: str, artist: str) -> list[dict]:
+        q = f'recording:"{title}" AND artist:"{artist}"'
+        body = self.http.get_json(f"{MB}/recording", {"query": q, "fmt": "json", "limit": 50}) or {}
+        return body.get("recordings", [])
+
+    def _musicbrainz(self, ref: SongRef) -> Optional[MetaMatch]:
+        recs = self._search(ref.title, ref.artist)
+        if not recs and _T2S is not None:
+            # MusicBrainz often stores Chinese names in traditional script
+            t = OpenCC("s2t")
+            recs = self._search(t.convert(ref.title), t.convert(ref.artist))
+        scored = []
+        for r in recs:
+            credit = "".join(c.get("name", "") + c.get("joinphrase", "") for c in r.get("artist-credit", []))
+            aliases = [c.get("artist", {}).get("name", "") for c in r.get("artist-credit", [])]
+            s_title = similar(r.get("title"), ref.title)
+            s_artist = max([similar(credit, ref.artist)] + [similar(a, ref.artist) for a in aliases])
+            if s_title < 0.8 or s_artist < 0.8:
+                continue
+            if version_words(f"{r.get('title', '')} {r.get('disambiguation', '')}", ref.title):
+                continue  # live / remix / cover recordings are other versions, not the song
+            score = s_title + s_artist + float(r.get("score", 0)) / 200
+            if ref.album and any(similar(rel.get("title"), ref.album) >= 0.8 for rel in r.get("releases", [])):
+                score += 0.3
+            scored.append((score, r, credit))
+        if not scored:
+            return None
+        def plain_album(r):
+            return any((rel.get("release-group") or {}).get("primary-type") == "Album"
+                       and not (rel.get("release-group") or {}).get("secondary-types") for rel in r.get("releases", []))
+        # equally good matches: the original album recording, then the earliest one (not a compilation re-issue)
+        scored.sort(key=lambda x: (-round(x[0], 1), not plain_album(x[1]), x[1].get("first-release-date") or "9999"))
+        best_score, best, credit = scored[0]
+        if best_score < self.min_score:
+            return None
+        # the same song is often several recordings (remaster, compilation): earliest date over all of them
+        dates = [d for _, r, _ in scored for d in [r.get("first-release-date")]
+                 + [rel.get("date") for rel in r.get("releases", [])] if year_of(d)]
+        earliest = min((year_of(d) for d in dates), default=None)
+        lengths = [r.get("length") for _, r, _ in scored if r.get("length")]
+        length = best.get("length") or (sorted(lengths)[len(lengths) // 2] if lengths else None)
+        rel = self._pick_release(best)
+        return MetaMatch(
+            title=best.get("title") or ref.title, artist=credit or ref.artist,
+            album=(rel or {}).get("title") or ref.album, earliest_year=earliest,
+            duration=round(length / 1000, 2) if length else None, recording_mbid=best.get("id"),
+            release_mbid=(rel or {}).get("id"),
+            release_group_mbid=((rel or {}).get("release-group") or {}).get("id"),
+            isrc=(best.get("isrcs") or [None])[0], score=round(best_score, 3), source="musicbrainz")
+
+    @staticmethod
+    def _pick_release(rec: dict) -> Optional[dict]:
+        """Earliest official album release; else earliest release of any kind."""
+        rels = rec.get("releases") or []
+
+        def key(r):
+            rg = r.get("release-group") or {}
+            album = rg.get("primary-type") == "Album" and not rg.get("secondary-types")
+            return (not album, r.get("status") not in (None, "Official"), r.get("date") or "9999")
+        return sorted(rels, key=key)[0] if rels else None
+
+    # ---- iTunes (no login; one market's catalogue, release dates are not always the first release)
+    def _itunes(self, ref: SongRef) -> Optional[MetaMatch]:
+        body = self.http.get_json("https://itunes.apple.com/search", {
+            "term": f"{ref.artist} {ref.title}", "entity": "song", "limit": 25,
+            "country": self.cfg.get("itunes_country", "TW")}) or {}
+        best = None
+        for r in body.get("results", []):
+            if similar(r.get("trackName"), ref.title) < 0.8 or similar(r.get("artistName"), ref.artist) < 0.8:
+                continue
+            if version_words(r.get("trackName", ""), ref.title):
+                continue
+            if best is None or (r.get("releaseDate") or "9") < (best.get("releaseDate") or "9"):
+                best = r
+        if best is None:
+            return None
+        art = best.get("artworkUrl100")
+        return MetaMatch(
+            title=best["trackName"], artist=best["artistName"], album=best.get("collectionName"),
+            earliest_year=year_of(best.get("releaseDate")),
+            duration=round(best["trackTimeMillis"] / 1000, 2) if best.get("trackTimeMillis") else None,
+            isrc=None, score=1.0, cover_url=art.replace("100x100bb", "600x600bb") if art else None,
+            source="itunes")
+
+
+# ---------------------------------------------------------------- LRCLIB
+def parse_lrc(text: str) -> list[LyricLine]:
+    out = []
+    for line in (text or "").splitlines():
+        stamps = re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", line)
+        words = re.sub(r"\[[^\]]*\]", "", line).strip()
+        for mm, ss in stamps:
+            out.append(LyricLine(t=round(int(mm) * 60 + float(ss), 2), text=words))
+    out.sort(key=lambda x: x.t)
+    return out
+
+
+class LRCLibLyrics:
+    name = "lrclib"
+    BASE = "https://lrclib.net/api"
+
+    def __init__(self, cfg: dict, episode=None):
+        self.cfg, self.http = cfg, _http(cfg, episode)
+        self.max_dur_diff = float(cfg.get("max_duration_diff_s", 3.0))
+
+    def _record(self, title: str, artist: str, duration: Optional[float]) -> Optional[dict]:
+        params = {"track_name": title, "artist_name": artist}
+        if duration:
+            params["duration"] = int(round(duration))
+        rec = self.http.get_json(f"{self.BASE}/get", params)
+        if rec:
+            return rec
+        # /get needs an exact match; /search is fuzzy, so check title, artist and length ourselves
+        hits = self.http.get_json(f"{self.BASE}/search", {"track_name": title, "artist_name": artist}) or []
+        ok = [h for h in hits if similar(h.get("trackName"), title) >= 0.8
+              and similar(h.get("artistName"), artist) >= 0.8
+              and (not duration or not h.get("duration") or abs(h["duration"] - duration) <= self.max_dur_diff)]
+        ok.sort(key=lambda h: (not h.get("syncedLyrics"), abs((h.get("duration") or 0) - (duration or 0))))
+        return ok[0] if ok else None
+
+    def synced(self, title: str, artist: str, duration: Optional[float]) -> list[LyricLine]:
+        rec = self._record(title, artist, duration)
+        if not rec or rec.get("instrumental"):
+            return []
+        if duration and rec.get("duration") and abs(rec["duration"] - duration) > self.max_dur_diff:
+            return []  # timestamps from another edit would put talk on the vocals
+        return parse_lrc(rec.get("syncedLyrics") or "")
+
+    def is_instrumental(self, title: str, artist: str, duration: Optional[float]) -> bool:
+        rec = self._record(title, artist, duration)
+        return bool(rec and rec.get("instrumental"))
+
+
+# ---------------------------------------------------------------- Cover Art Archive (+ iTunes artwork)
+class CoverArtArchive:
+    name = "coverartarchive"
+
+    def __init__(self, cfg: dict, episode=None):
+        self.cfg, self.http = cfg, _http(cfg, episode)
+        self.size = int(cfg.get("size", 500))
+
+    def cover(self, match: MetaMatch, out_dir: Path) -> Optional[Path]:
+        urls = []
+        if match.release_group_mbid:
+            urls.append(f"https://coverartarchive.org/release-group/{match.release_group_mbid}/front-{self.size}")
+        if match.release_mbid:
+            urls.append(f"https://coverartarchive.org/release/{match.release_mbid}/front-{self.size}")
+        if match.cover_url:
+            urls.append(match.cover_url)
+        for url in urls:
+            out = Path(out_dir) / (hashlib.md5(url.encode()).hexdigest() + ".jpg")
+            if out.exists() and out.stat().st_size > 0:
+                return out
+            try:
+                status, data = self.http.fetch(url, binary=True)
+            except RuntimeError:
+                continue
+            if status == 200 and data:
+                out.write_bytes(data)
+                return out
+        return None
+
+
+# ---------------------------------------------------------------- yt-dlp
+class YtDlpSource:
+    """Searches YouTube, scores candidates (length, channel, title words), downloads the best audio."""
+    name = "ytdlp"
+
+    def __init__(self, cfg: dict, episode=None):
+        self.cfg = cfg
+        self.n = int(cfg.get("search_results", 8))
+        self.cookies = cfg.get("cookies_from_browser") or os.environ.get("YTDLP_COOKIES_FROM_BROWSER")
+
+    def _opts(self, **extra) -> dict:
+        o = {"quiet": True, "no_warnings": True, "noplaylist": True, **extra}
+        if self.cookies:
+            o["cookiesfrombrowser"] = (self.cookies,)
+        return o
+
+    def search(self, query: str) -> list[dict]:
+        import yt_dlp
+        with yt_dlp.YoutubeDL(self._opts(extract_flat="in_playlist")) as ydl:
+            info = ydl.extract_info(f"ytsearch{self.n}:{query}", download=False) or {}
+        return [e for e in info.get("entries") or [] if e]
+
+    def candidates(self, ref: SongRef, expected_duration: Optional[float]) -> list[AudioCandidate]:
+        seen, out = set(), []
+        for query in (f"{ref.artist} {ref.title}", f"{ref.artist} - {ref.title} official audio"):
+            for e in self.search(query):
+                vid = e.get("id")
+                if not vid or vid in seen or not e.get("duration"):
+                    continue
+                seen.add(vid)
+                cand = AudioCandidate(url=e.get("url") or f"https://www.youtube.com/watch?v={vid}",
+                                      title=e.get("title") or "", channel=e.get("channel") or e.get("uploader") or "",
+                                      duration=float(e["duration"]))
+                cand.score = score_candidate(cand, ref, expected_duration)
+                if cand.score > -50:
+                    out.append(cand)
+            if any(c.score >= 3 for c in out):
+                break  # a "- Topic" or official upload with the right length: no need for a second search
+        return sorted(out, key=lambda c: -c.score)
+
+    def download(self, cand: AudioCandidate, out_dir: Path) -> Path:
+        import yt_dlp
+        key = hashlib.md5(cand.url.encode()).hexdigest()[:16]
+        hit = next(iter(Path(out_dir).glob(key + ".*")), None)
+        if hit:
+            return hit
+        opts = self._opts(format="bestaudio/best", outtmpl=str(Path(out_dir) / f"{key}.%(ext)s"))
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(cand.url, download=True)
+            path = Path(ydl.prepare_filename(info))
+        if not path.exists():
+            path = next(iter(Path(out_dir).glob(key + ".*")))
+        return path
+
+
+def score_candidate(c: AudioCandidate, ref: SongRef, expected: Optional[float]) -> float:
+    """Higher is better; <= -50 means reject. Length and version words dominate."""
+    s = 0.0
+    if expected:
+        diff = abs(c.duration - expected)
+        if diff > 5.0:
+            return -100.0  # another edit: LRC timings and the announced length would be wrong
+        s += 2.0 - diff / 2.5
+    if version_words(c.title, ref.title):
+        return -100.0
+    ch = norm(c.channel)
+    if c.channel.endswith("- Topic"):
+        s += 2.0  # YouTube Music auto-generated upload of the released recording
+    elif norm(ref.artist) and norm(ref.artist) in ch:
+        s += 1.5  # the artist's own channel
+    elif any(w in (c.channel or "").lower() for w in ("vevo", "official", "官方", "records", "music")):
+        s += 0.7
+    if similar(c.title, ref.title) >= 0.8:
+        s += 0.5
+    if re.search(r"\bmv\b|music video", c.title.lower()):
+        s -= 0.8  # MV edits often add intros/outros
+    return round(s, 3)
