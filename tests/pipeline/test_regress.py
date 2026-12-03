@@ -105,3 +105,17 @@ def test_unknown_writer_mode_is_rejected(tmp_path):
     cfg = load_yaml(REPO_ROOT / "config" / "providers.offline.yaml")
     with pytest.raises(ValueError, match="writer mode"):
         run_regression(cfg, cases=["R5"], out_dir=tmp_path / "run", modes=["halves"])
+
+
+def test_failed_samples_still_count_in_mode_cost(tmp_path, monkeypatch):
+    import radio.providers.mock as mock
+    orig = mock.MockLLM._writer
+
+    def writer(self, ctx):
+        return "没有分段" if ctx.get("mode") == "whole" else orig(self, ctx)
+
+    monkeypatch.setattr(mock.MockLLM, "_writer", writer)
+    cfg = load_yaml(REPO_ROOT / "config" / "providers.offline.yaml")
+    res = run_regression(cfg, cases=["R5"], out_dir=tmp_path / "run", seed=2, modes=["whole", "batch2"])
+    assert res["modes"]["whole"]["failures"] == 1
+    assert res["cases"]["R5"]["writer_costs"]["whole-1"] == res["modes"]["whole"]["writer_cost_usd"]

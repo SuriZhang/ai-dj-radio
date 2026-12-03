@@ -163,7 +163,7 @@ def run_regression(providers_cfg: dict, *, cases: list[str] | None = None, sampl
         metrics = {name: dict(report(text), cost_usd=costs.get(name, 0.0)) for name, text in versions.items()}
         if failed:
             # a broken sample says nothing about the skill; report it instead of letting the judge veto it
-            results["cases"][case.name] = {"error": failed, "worse_than_reference": False,
+            results["cases"][case.name] = {"error": failed, "worse_than_reference": False, "writer_costs": costs,
                                            "metrics": {n: _short(m) for n, m in metrics.items()}}
             continue
 
@@ -182,7 +182,7 @@ def run_regression(providers_cfg: dict, *, cases: list[str] | None = None, sampl
             verdicts[pid] = ranking
         worse = all(all(r.index(n) > r.index("reference") for n in names if n != "reference")
                     for r in verdicts.values())
-        results["cases"][case.name] = {"rankings": verdicts, "worse_than_reference": worse,
+        results["cases"][case.name] = {"rankings": verdicts, "worse_than_reference": worse, "writer_costs": costs,
                                        "metrics": {n: _short(m) for n, m in metrics.items()}}
 
     (out / "blind-key.json").write_text(json.dumps(blind, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -209,7 +209,8 @@ def _mode_summary(r: dict, modes: list[str]) -> dict:
         ranks, fails, cost = [], 0, 0.0
         for c in r["cases"].values():
             fails += sum(1 for e in c.get("error", []) if e.startswith(f"{mode}-"))
-            cost += sum(m.get("cost_usd", 0.0) for v, m in c["metrics"].items() if v.startswith(f"{mode}-"))
+            # from writer_costs, not metrics: a failed sample still cost money
+            cost += sum(usd for v, usd in c.get("writer_costs", {}).items() if v.startswith(f"{mode}-"))
             for ranking in c.get("rankings", {}).values():
                 ranks += [i + 1 for i, v in enumerate(ranking) if v.startswith(f"{mode}-")]
         out[mode] = {"mean_rank": round(sum(ranks) / len(ranks), 2) if ranks else None,
