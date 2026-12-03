@@ -67,9 +67,15 @@ VERSION_WORDS = ("live", "现场", "演唱会", "cover", "翻唱", "伴奏", "in
                  "acoustic", "demo", "钢琴版", "piano version")
 
 
-def version_words(text: str, allowed: str = "") -> list[str]:
-    """Words marking a non-original version, ignoring any that the requested title itself contains."""
-    t, a = (text or "").lower(), (allowed or "").lower()
+def version_words(text: str, allowed: str = "", artist: str = "") -> list[str]:
+    """Words marking a non-original version, ignoring any that the requested title itself contains
+    and any inside the artist's name (e.g. "DJ Snake"). Compared in simplified Chinese."""
+    def simp(x: str | None) -> str:
+        x = unicodedata.normalize("NFKC", x or "").lower()
+        return _T2S.convert(x) if _T2S else x
+    t, a, who = simp(text), simp(allowed), simp(artist).strip()
+    if who:
+        t = t.replace(who, " ")
     return [w for w in VERSION_WORDS if re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", t) and w not in a]
 
 
@@ -199,7 +205,7 @@ class MusicBrainzMeta:
             s_artist = max([similar(credit, ref.artist)] + [similar(a, ref.artist) for a in aliases])
             if s_title < 0.8 or s_artist < 0.8:
                 continue
-            if version_words(f"{r.get('title', '')} {r.get('disambiguation', '')}", ref.title):
+            if version_words(f"{r.get('title', '')} {r.get('disambiguation', '')}", ref.title, ref.artist):
                 continue  # live / remix / cover recordings are other versions, not the song
             score = s_title + s_artist + float(r.get("score", 0)) / 200
             if ref.album and any(similar(rel.get("title"), ref.album) >= 0.8 for rel in r.get("releases", [])):
@@ -272,7 +278,7 @@ class MusicBrainzMeta:
         for r in body.get("results", []):
             if similar(r.get("trackName"), ref.title) < 0.8 or similar(r.get("artistName"), ref.artist) < 0.8:
                 continue
-            if version_words(r.get("trackName", ""), ref.title):
+            if version_words(r.get("trackName", ""), ref.title, ref.artist):
                 continue
             if best is None or (r.get("releaseDate") or "9") < (best.get("releaseDate") or "9"):
                 best = r
@@ -427,7 +433,9 @@ class YtDlpSource:
                     lookups += 1
                     try:
                         full = self.video_info(cand.url)
-                        cand.channel = full.get("channel") or full.get("uploader") or ""
+                        names = [full.get("uploader") or "", full.get("channel") or ""]
+                        # full metadata gives "channel" without the " - Topic" suffix; "uploader" keeps it
+                        cand.channel = next((n for n in names if n.endswith("- Topic")), names[1] or names[0])
                         cand.score = score_candidate(cand, ref, expected_duration)
                     except Exception:
                         pass  # keep the flat-search score
@@ -474,7 +482,7 @@ def score_candidate(c: AudioCandidate, ref: SongRef, expected: Optional[float]) 
         if diff > 5.0:
             return -100.0  # another edit: LRC timings and the announced length would be wrong
         s += 2.0 - diff / 2.5
-    if version_words(c.title, ref.title):
+    if version_words(c.title, ref.title, ref.artist):
         return -100.0
     # Identity first: the upload must name the song, or no channel bonus can make up for it.
     title_sim = similar(c.title, ref.title)
@@ -489,7 +497,7 @@ def score_candidate(c: AudioCandidate, ref: SongRef, expected: Optional[float]) 
         s += 2.0
     elif artist and artist in norm(channel):
         s += 1.5  # the artist's own channel
-    elif any(w in channel.lower() for w in ("vevo", "official", "官方", "records", "music")):
+    elif any(w in channel.lower() for w in ("vevo", "official", "官方", "records")):
         s += 0.7 if artist and artist in norm(c.title) else 0.0
     if title_sim == 1.0:
         s += 0.5

@@ -281,6 +281,14 @@ def test_empty_channel_is_looked_up_before_scoring(monkeypatch):
                {"id": "b", "title": "Tracy Chapman - Fast car", "channel": "fan", "duration": 297}]
     src = YtDlpSource({})
     monkeypatch.setattr(src, "search", lambda q: entries)
-    monkeypatch.setattr(src, "video_info", lambda url: {"channel": "Tracy Chapman - Topic"})
+    monkeypatch.setattr(src, "video_info", lambda url: {"channel": "Tracy Chapman", "uploader": "Tracy Chapman - Topic"})
     cands = src.candidates(SongRef(title="Fast Car", artist="Tracy Chapman"), 297.0)
     assert cands[0].channel == "Tracy Chapman - Topic" and cands[0].score >= 3
+
+
+def test_version_words_handle_traditional_script_and_artist_names():
+    from radio.providers.music import version_words
+    assert version_words("海闊天空 現場", "海阔天空") == ["现场"]
+    assert version_words("鋼琴版 海闊天空", "海阔天空") == ["钢琴版"]
+    assert version_words("DJ Snake - Let Me Love You ft. Justin Bieber", "Let Me Love You", "DJ Snake") == []
+    assert version_words("DJ Snake - Let Me Love You (Live)", "Let Me Love You", "DJ Snake") == ["live"]
