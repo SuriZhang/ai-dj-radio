@@ -79,7 +79,7 @@ def cmd_verify_songs(a) -> int:
         if song:
             ok += 1
             an = song.analysis
-            row.update(title=song.title, artist=song.artist, album=song.album, year=song.year,
+            row.update(title=song.title, artist=song.artist, album=song.album, year=song.year, album_year=song.album_year,
                        mbid=song.recording_mbid, source_url=song.source_url, cover=bool(song.cover_path),
                        duration=an.duration, first_vocal=an.first_vocal, last_vocal_end=an.last_vocal_end,
                        vocal_source=an.vocal_source, lyric_lines=len(song.lyrics))
